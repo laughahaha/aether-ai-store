@@ -1,0 +1,191 @@
+import { config } from './config.js';
+import { escapeHtml, safeJsonForScript } from './utils.js';
+
+export function buildMetaTags({
+  title,
+  description,
+  keywords = '',
+  canonicalPath = '/',
+  ogType = 'website',
+  noindex = false,
+}) {
+  const fullTitle = title.includes(config.siteName) ? title : `${title} | ${config.siteName}`;
+  const canonicalUrl = `${config.siteUrl}${canonicalPath}`;
+  const robots = noindex ? 'noindex, nofollow' : 'index, follow, max-snippet:-1, max-image-preview:large';
+
+  return `
+  <title>${escapeHtml(fullTitle)}</title>
+  <meta name="description" content="${escapeHtml(description)}" />
+  ${keywords ? `<meta name="keywords" content="${escapeHtml(keywords)}" />` : ''}
+  <meta name="robots" content="${robots}" />
+  <link rel="canonical" href="${escapeHtml(canonicalUrl)}" />
+  <meta property="og:site_name" content="${escapeHtml(config.siteName)}" />
+  <meta property="og:type" content="${escapeHtml(ogType)}" />
+  <meta property="og:title" content="${escapeHtml(fullTitle)}" />
+  <meta property="og:description" content="${escapeHtml(description)}" />
+  <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${escapeHtml(fullTitle)}" />
+  <meta name="twitter:description" content="${escapeHtml(description)}" />`.trim();
+}
+
+export function buildStoreJsonLd(products) {
+  const storeSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'Store',
+    name: config.siteName,
+    description: config.siteTagline,
+    url: config.siteUrl,
+    priceRange: '¥2 - ¥630',
+    currenciesAccepted: 'CNY',
+    hasOfferCatalog: {
+      '@type': 'OfferCatalog',
+      name: 'AI 会员与算力产品目录',
+      itemListElement: products.map((p, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        url: `${config.siteUrl}/product/${p.slug}`,
+        item: {
+          '@type': 'Product',
+          name: p.title,
+          description: p.summary,
+          category: p.category_name,
+          offers: {
+            '@type': 'Offer',
+            priceCurrency: 'CNY',
+            price: String(p.price_cny),
+            availability: p.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            url: `${config.siteUrl}/product/${p.slug}`,
+          },
+        },
+      })),
+    },
+  };
+
+  const faqSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: [
+      {
+        '@type': 'Question',
+        name: '成品号、活动号与官方直充有什么区别？',
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: '成品号/活动号下单后系统自动发放独立账号与密码，即买即用；官方直充和家庭组则是充值或邀请到您自己现有的邮箱账号上，保留原有聊天记录与个人数据。',
+        },
+      },
+      {
+        '@type': 'Question',
+        name: '不注册登录可以查询订单吗？',
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: '可以。您可以注册登录后在「我的订单」查看全部记录，也可以使用订单号加下单邮箱在「订单查询」页面免登录随时提取卡密或查看直充进度。',
+        },
+      },
+      {
+        '@type': 'Question',
+        name: 'Muse 10亿Token 与 310亿Token 如何交付？',
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: 'Muse 系列 Token 下单支付后自动生成专属兑换密钥，您可以在订单详情页面一键复制并到对应控制台激活使用。',
+        },
+      },
+    ],
+  };
+
+  return `<script type="application/ld+json">${safeJsonForScript([storeSchema, faqSchema])}</script>`;
+}
+
+export function buildProductJsonLd(product) {
+  const schema = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: product.title,
+      description: product.summary,
+      category: product.category_name,
+      sku: product.slug.toUpperCase(),
+      brand: {
+        '@type': 'Brand',
+        name: product.category_name,
+      },
+      offers: {
+        '@type': 'Offer',
+        priceCurrency: 'CNY',
+        price: String(product.price_cny),
+        availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        url: `${config.siteUrl}/product/${product.slug}`,
+      },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: '首页', item: config.siteUrl },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: `${product.category_name} 系列`,
+          item: `${config.siteUrl}/category/${product.category_slug}`,
+        },
+        {
+          '@type': 'ListItem',
+          position: 3,
+          name: product.title,
+          item: `${config.siteUrl}/product/${product.slug}`,
+        },
+      ],
+    },
+  ];
+  return `<script type="application/ld+json">${safeJsonForScript(schema)}</script>`;
+}
+
+export function generateSitemapXml(categories, products) {
+  const today = new Date().toISOString().slice(0, 10);
+  const urls = [
+    { loc: `${config.siteUrl}/`, changefreq: 'daily', priority: '1.0' },
+    { loc: `${config.siteUrl}/orders`, changefreq: 'weekly', priority: '0.6' },
+    ...categories.map((c) => ({
+      loc: `${config.siteUrl}/item/${c.slug}`,
+      changefreq: 'daily',
+      priority: '0.9',
+    })),
+    ...categories.map((c) => ({
+      loc: `${config.siteUrl}/category/${c.slug}`,
+      changefreq: 'daily',
+      priority: '0.85',
+    })),
+    ...products.map((p) => ({
+      loc: `${config.siteUrl}/product/${p.slug}`,
+      changefreq: 'daily',
+      priority: '0.85',
+    })),
+  ];
+
+  const items = urls
+    .map(
+      (u) => `  <url>
+    <loc>${escapeHtml(u.loc)}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>${u.changefreq}</changefreq>
+    <priority>${u.priority}</priority>
+  </url>`
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${items}
+</urlset>`;
+}
+
+export function generateRobotsTxt() {
+  return `User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+
+Sitemap: ${config.siteUrl}/sitemap.xml
+`;
+}

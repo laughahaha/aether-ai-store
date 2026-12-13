@@ -1,0 +1,25 @@
+{
+  "name": "aether-ai-store",
+  "version": "1.0.0",
+  "description": "AetherAI Digital Storefront - Public SEO-ready AI subscription & Token marketplace with Node.js SSR and SQLite",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "keywords": [
+    "ai-store",
+    "gpt",
+    "gemini",
+    "claude",
+    "muse",
+    "seo",
+    "ssr",
+    "sqlite"
+  ],
+  "license": "MIT"
+}

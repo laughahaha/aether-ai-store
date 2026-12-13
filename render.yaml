@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: aether-ai-store
+    runtime: node
+    plan: starter
+    buildCommand: "node -v"
+    startCommand: "node server.js"
+    healthCheckPath: "/api/health"
+    disk:
+      name: aether-sqlite-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: DB_PATH
+        value: "/app/data/store.db"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        value: "admin@aetherai.store"
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SITE_URL
+        sync: false

@@ -1,0 +1,222 @@
+import { getCurrentUser } from '../auth.js';
+import { getProductBySlug, getOrderWithItems, listCategories, listProducts } from '../db.js';
+import { PAYMENT_PROVIDERS } from '../payment.js';
+import { buildMetaTags, buildProductJsonLd, buildStoreJsonLd } from '../seo.js';
+import { sendHtml } from '../utils.js';
+import { renderAdminPage } from '../views/admin.js';
+import { renderAuthPage } from '../views/auth.js';
+import { renderHomePage } from '../views/home.js';
+import { renderLayout } from '../views/layout.js';
+import { renderOrdersPage } from '../views/orders.js';
+import { renderSeriesPage } from '../views/series.js';
+
+export function handlePageRoute(req, res, url, db) {
+  const { pathname } = url;
+  const user = getCurrentUser(db, req);
+  const categories = listCategories(db);
+
+  if (pathname === '/') {
+    const query = url.searchParams.get('q') || '';
+    const allProducts = listProducts(db);
+    const metaTags = buildMetaTags({
+      title: 'AetherAI 智算严选 - GPT / Gemini / Claude / 谷歌 / Muse 在售服务商店',
+      description:
+        '精选 Gemini系列、GPT系列、Claude系列、谷歌系列与 Muse系列 13 款 AI 订阅与算力 Token 服务。支持规格切换对比、自动发卡秒到、官方直充及独立订单追踪。',
+      keywords:
+        'Gemini Pro 购买,ChatGPT Plus 官方直充,GPT Pro 100,Claude Pro 成品号,Google 邮箱购买,多邻国Super月卡,Muse Token,AI 会员代充',
+      canonicalPath: '/',
+    });
+    const html = renderLayout({
+      metaTags,
+      jsonLd: buildStoreJsonLd(allProducts),
+      user,
+      activeNav: 'home',
+      categories,
+      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS },
+      content: renderHomePage({ categories, products: allProducts, initialQuery: query }),
+    });
+    return sendHtml(res, 200, html);
+  }
+
+  // Series Interactive Workspace (/item/:slug or /category/:slug)
+  const seriesMatch = pathname.match(/^\/(?:item|category)\/([a-z0-9_-]+)$/);
+  if (seriesMatch) {
+    const catSlug = seriesMatch[1];
+    const cat = categories.find((c) => c.slug === catSlug);
+    if (!cat) {
+      return sendNotFound(res, user, categories);
+    }
+    const allProducts = listProducts(db);
+    const seriesProducts = allProducts.filter((p) => p.category_slug === catSlug);
+    const requestedSku = url.searchParams.get('sku');
+    const selectedProduct =
+      (requestedSku && seriesProducts.find((p) => p.slug === requestedSku)) || seriesProducts[0];
+
+    const metaTags = buildMetaTags({
+      title: `${cat.name}系列 - ${selectedProduct ? selectedProduct.title : '在线选购'}`,
+      description: `${cat.subtitle}。共 ${seriesProducts.length} 款规格可切换勾选，查看详细权益、交付方式与实时报价。`,
+      keywords: `${cat.name}系列,${seriesProducts.map((p) => p.title).join(',')}`,
+      canonicalPath: `/item/${cat.slug}`,
+    });
+    const html = renderLayout({
+      metaTags,
+      jsonLd: buildStoreJsonLd(seriesProducts),
+      user,
+      activeNav: cat.slug,
+      categories,
+      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS, activeCategory: cat.slug },
+      content: renderSeriesPage({
+        category: cat,
+        seriesProducts,
+        selectedProduct,
+        allCategories: categories,
+      }),
+    });
+    return sendHtml(res, 200, html);
+  }
+
+  // Individual Product SEO Page (/product/:slug) -> renders the Series Workspace pre-checked to that product
+  const productMatch = pathname.match(/^\/product\/([a-z0-9_-]+)$/);
+  if (productMatch) {
+    const slug = productMatch[1];
+    const product = getProductBySlug(db, slug);
+    if (!product) {
+      return sendNotFound(res, user, categories);
+    }
+    const cat = categories.find((c) => c.slug === product.category_slug);
+    const allProducts = listProducts(db);
+    const seriesProducts = allProducts.filter((p) => p.category_slug === product.category_slug);
+
+    const metaTags = buildMetaTags({
+      title: `${product.title} - ￥${product.price_cny}`,
+      description: product.summary,
+      keywords: product.seo_keywords,
+      canonicalPath: `/product/${product.slug}`,
+      ogType: 'product',
+    });
+    const html = renderLayout({
+      metaTags,
+      jsonLd: buildProductJsonLd(product),
+      user,
+      activeNav: product.category_slug,
+      categories,
+      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS, activeCategory: product.category_slug },
+      content: renderSeriesPage({
+        category: cat,
+        seriesProducts,
+        selectedProduct: product,
+        allCategories: categories,
+      }),
+    });
+    return sendHtml(res, 200, html);
+  }
+
+  if (pathname === '/orders') {
+    const allProducts = listProducts(db);
+    const initialOrderNo = url.searchParams.get('orderNo') || '';
+    const myOrders = user
+      ? db
+          .prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC, id DESC')
+          .all(user.id)
+          .map((o) => getOrderWithItems(db, o))
+      : [];
+    const metaTags = buildMetaTags({
+      title: '订单查询与交付中心',
+      description: '输入订单号与下单邮箱即可免登录查询 AI 会员或 Muse Token 订单状态与卡密凭证，已登录用户自动同步历史订单。',
+      canonicalPath: '/orders',
+    });
+    const html = renderLayout({
+      metaTags,
+      user,
+      activeNav: 'orders',
+      categories,
+      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS },
+      content: renderOrdersPage({ user, myOrders, initialOrderNo }),
+    });
+    return sendHtml(res, 200, html);
+  }
+
+  if (pathname === '/auth') {
+    const redirectTo = url.searchParams.get('redirect') || '/';
+    const allProducts = listProducts(db);
+    const metaTags = buildMetaTags({
+      title: '用户登录与注册',
+      description: '登录或注册 AetherAI 智算严选账户，统一管理您的 Gemini、GPT、Claude、谷歌与 Muse 订单。',
+      canonicalPath: '/auth',
+      noindex: true,
+    });
+    const html = renderLayout({
+      metaTags,
+      user,
+      activeNav: 'auth',
+      categories,
+      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS },
+      content: renderAuthPage({ user, redirectTo }),
+    });
+    return sendHtml(res, 200, html);
+  }
+
+  if (pathname === '/admin') {
+    const allProducts = listProducts(db, { includeInactive: true });
+    let stats = { totalRevenue: 0, totalOrders: 0, pendingFulfillment: 0, totalUsers: 0 };
+    let orders = [];
+    if (user && user.role === 'admin') {
+      stats = {
+        totalRevenue: db
+          .prepare("SELECT COALESCE(SUM(total_cny), 0) AS total FROM orders WHERE status IN ('paid', 'delivered')")
+          .get().total,
+        totalOrders: db.prepare('SELECT COUNT(*) AS cnt FROM orders').get().cnt,
+        pendingFulfillment: db.prepare("SELECT COUNT(*) AS cnt FROM orders WHERE status = 'paid'").get().cnt,
+        totalUsers: db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt,
+      };
+      orders = db
+        .prepare('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100')
+        .all()
+        .map((o) => getOrderWithItems(db, o));
+    }
+    const metaTags = buildMetaTags({
+      title: '商家管理后台',
+      description: '订单发货、库存管理与支付通道配置后台。',
+      canonicalPath: '/admin',
+      noindex: true,
+    });
+    const html = renderLayout({
+      metaTags,
+      user,
+      activeNav: 'admin',
+      categories,
+      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS },
+      content: renderAdminPage({ user, stats, orders, products: allProducts, providers: PAYMENT_PROVIDERS }),
+    });
+    return sendHtml(res, 200, html);
+  }
+
+  return sendNotFound(res, user, categories);
+}
+
+function sendNotFound(res, user, categories) {
+  const metaTags = buildMetaTags({
+    title: '页面未找到 (404)',
+    description: '您访问的页面不存在，请返回首页选购 AI 产品。',
+    canonicalPath: '/404',
+    noindex: true,
+  });
+  const html = renderLayout({
+    metaTags,
+    user,
+    activeNav: '',
+    categories,
+    content: `
+      <section class="auth-page-section">
+        <div class="container">
+          <div class="auth-card glass-card">
+            <span class="section-eyebrow">404 NOT FOUND</span>
+            <h1>页面未找到</h1>
+            <p class="auth-sub">您请求的商品或页面可能已移动，请返回首页继续浏览。</p>
+            <a href="/" class="btn-primary">返回首页</a>
+          </div>
+        </div>
+      </section>`,
+  });
+  return sendHtml(res, 404, html);
+}
