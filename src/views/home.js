@@ -169,10 +169,7 @@ export function renderHomePage({ categories, products, initialQuery = '' }) {
           <span class="pulse-dot"></span>
           <span>DIGITAL STORE · AI 订阅个人账号直充与数字成品即时交付</span>
         </div>
-        <h1 class="hero-title">精选自动化数字交付与 AI 账号直充</h1>
-        <p class="hero-subtitle">
-          首页展开即览 5 大核心在售服务系列（Gemini、GPT、Claude、谷歌、Muse），点击任意系列即可切换勾选不同规格并查看详细权益说明。
-        </p>
+        <h1 class="hero-title">智算严选</h1>
 
         <div class="hero-cta-group">
           <a href="#catalog" class="btn-primary">探索在售服务 →</a>
@@ -225,37 +222,6 @@ export function renderHomePage({ categories, products, initialQuery = '' }) {
 
       <!-- Filtered Direct SKU Search Results (Shown only when typing search query) -->
       <div class="product-grid" id="homeSearchResultsGrid" hidden></div>
-    </div>
-  </section>
-
-  <section class="value-section">
-    <div class="container">
-      <div class="section-head">
-        <span class="section-eyebrow">DELIVERY ARCHITECTURE</span>
-        <h2>从下单到交付，每一步都清晰可控</h2>
-      </div>
-      <div class="value-grid value-grid-4">
-        <div class="value-card glass-card">
-          <div class="value-icon">01</div>
-          <h3>全自动即时履约</h3>
-          <p>成品卡密、谷歌邮箱、多邻国与 Muse Token 付款秒发，账号直充后台实时受理调度。</p>
-        </div>
-        <div class="value-card glass-card">
-          <div class="value-icon">02</div>
-          <h3>凭据与隐私保护</h3>
-          <p>采用 HMAC 签名会话与独立查单安全码，直充目标账号专单专用，避免隐私泄露。</p>
-        </div>
-        <div class="value-card glass-card">
-          <div class="value-icon">03</div>
-          <h3>独立单号实时追踪</h3>
-          <p>每笔订单生成独立订单号与安全查询码，支持注册账号同步与免登录随时提取历史记录。</p>
-        </div>
-        <div class="value-card glass-card">
-          <div class="value-icon">04</div>
-          <h3>批量与多规格切换</h3>
-          <p>单笔最高支持 50 份批量采购，系列页内可一键切换对比各规格价格、时效与账号要求。</p>
-        </div>
-      </div>
     </div>
   </section>
 

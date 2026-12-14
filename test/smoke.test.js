@@ -53,6 +53,10 @@ async function runTests() {
   const homeRes = await fetch(`${baseUrl}/`);
   assert.equal(homeRes.status, 200);
   const homeHtml = await homeRes.text();
+  assert.ok(homeHtml.includes('智算严选'));
+  assert.ok(!homeHtml.includes('精选自动化数字交付与 AI 账号直充'));
+  assert.ok(!homeHtml.includes('首页展开即览 5 大核心在售服务系列'));
+  assert.ok(!homeHtml.includes('从下单到交付，每一步都清晰可控'));
   for (const seriesTitle of ['Gemini系列', 'GPT系列', 'Claude系列', '谷歌系列', 'Muse系列']) {
     assert.ok(homeHtml.includes(seriesTitle), `Missing series card on homepage: ${seriesTitle}`);
   }
@@ -267,6 +271,21 @@ async function runTests() {
   const fulfilled = (await fulfillRes.json()).order;
   assert.equal(fulfilled.status, 'delivered');
   assert.ok(fulfilled.delivery_content.includes('myopenai@gmail.com'));
+
+  // 7. Verify designated merchant email 310356645@qq.com automatically gets admin role
+  const merchantRegRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'Merchant', email: '310356645@qq.com', password: 'MerchantPass123' }),
+  });
+  assert.equal(merchantRegRes.status, 201);
+  const merchantRegData = await merchantRegRes.json();
+  assert.equal(merchantRegData.user.role, 'admin');
+  const merchantCookie = extractCookie(merchantRegRes);
+  const merchantOverviewRes = await fetch(`${baseUrl}/api/admin/overview`, {
+    headers: { Cookie: merchantCookie },
+  });
+  assert.equal(merchantOverviewRes.status, 200);
 
   console.log('ALL SMOKE TESTS PASSED (15 SKUs, SEO, Auth, QR Switch, Auto-Verify Listener, Guest Lookup, Direct Recharge, Admin Fulfillment)');
 

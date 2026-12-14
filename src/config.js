@@ -44,6 +44,16 @@ export const config = {
   sessionSecret: process.env.SESSION_SECRET || fallbackSecret,
   adminEmail: process.env.ADMIN_EMAIL || 'admin@aetherai.store',
   adminPassword: process.env.ADMIN_PASSWORD || 'Admin@2026!',
+  adminEmails: Array.from(
+    new Set([
+      (process.env.ADMIN_EMAIL || 'admin@aetherai.store').trim().toLowerCase(),
+      '310356645@qq.com',
+      ...String(process.env.ADMIN_EMAILS || '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean),
+    ])
+  ),
   afterSalesQQ: process.env.AFTER_SALES_QQ || '1625823652',
   wechatQrImage: `/images/wechat-pay-qr.jpg?v=${ASSET_VERSION}`,
   alipayQrImage: `/images/alipay-qr.jpg?v=${ASSET_VERSION}`,

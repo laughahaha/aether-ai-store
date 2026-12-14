@@ -157,11 +157,12 @@ export async function handleApiRoute(req, res, url, db) {
         return sendJson(res, 409, { ok: false, error: '该邮箱已注册，请直接登录' });
       }
 
+      const role = config.adminEmails.includes(email) ? 'admin' : 'user';
       const result = await db.run('INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)', [
         username,
         email,
         hashPassword(password),
-        'user',
+        role,
       ]);
       const userId = Number(result.lastInsertRowid);
       const user = await db.get('SELECT id, username, email, role, created_at FROM users WHERE id = ?', [userId]);

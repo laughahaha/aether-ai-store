@@ -782,6 +782,10 @@ async function seedDatabase(db) {
     }
   }
 
+  for (const adminAddr of config.adminEmails) {
+    await db.run("UPDATE users SET role = 'admin' WHERE LOWER(email) = ?", [adminAddr]);
+  }
+
   const adminExists = await db.get("SELECT id FROM users WHERE role = 'admin' LIMIT 1");
   if (!adminExists) {
     await db.run('INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)', [
