@@ -396,39 +396,31 @@
         }
 
         ${
-          isVerifying
-            ? `<div class="verifying-panel">
-                <div class="verifying-head">
-                  <span class="spinner-ring" aria-hidden="true"></span>
-                  <div>
-                    <strong>正在核查转账是否成功…</strong>
-                    <div class="cell-sub">核对信息：${escapeHtml(order.payment_trade_no || channelLabel)}</div>
-                  </div>
-                </div>
-                <p class="cell-sub" style="margin:8px 0 12px;">
-                  ${
-                    qrListenerEnabled
-                      ? '系统正在自动监听收款通知，到账后本面板将自动展示售后 QQ。'
-                      : '收款核对确认后，本面板将在 3 秒内自动刷新并弹出售后 QQ 联系方式。'
-                  }
-                </p>
-                <button type="button" class="btn-ghost btn-sm btn-block" id="drawerManualCheckBtn">立即刷新核查状态</button>
-              </div>`
-            : ''
-        }
-
-        ${
-          isPaid || isDelivered
+          isPaid || isDelivered || (isVerifying && qqCode)
             ? `<div class="qq-inline-alert">
-                <div class="qq-verified-badge">✓ 转账核查成功 · 收款已到账</div>
+                <div class="qq-verified-badge">${isPaid || isDelivered ? '✓ 转账核查成功 · 收款已到账' : '✓ 已提交付款信息 · 请联系售后核对发货'}</div>
                 <strong>请添加售后客服 QQ：${escapeHtml(qqCode)}</strong>
-                <p>请复制下方 QQ 号并发送订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>，立即为您安排发货 / 直充。</p>
+                <p>请复制下方 QQ 号并发送订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>，核对到账后立即为您安排发货 / 直充。</p>
                 <div class="qq-inline-actions">
                   <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(qqCode)}">一键复制 QQ：${escapeHtml(qqCode)}</button>
                   <button type="button" class="btn-ghost btn-sm copy-orderno-btn" data-order-no="${escapeHtml(order.order_no)}">复制订单号</button>
                 </div>
               </div>`
-            : ''
+            : isVerifying
+              ? `<div class="verifying-panel">
+                  <div class="verifying-head">
+                    <span class="spinner-ring" aria-hidden="true"></span>
+                    <div>
+                      <strong>正在核查转账是否成功…</strong>
+                      <div class="cell-sub">核对信息：${escapeHtml(order.payment_trade_no || channelLabel)}</div>
+                    </div>
+                  </div>
+                  <p class="cell-sub" style="margin:8px 0 12px;">
+                    系统正在自动监听收款通知，到账后本面板将自动展示售后 QQ。
+                  </p>
+                  <button type="button" class="btn-ghost btn-sm btn-block" id="drawerManualCheckBtn">立即刷新核查状态</button>
+                </div>`
+              : ''
         }
 
         ${
@@ -990,13 +982,21 @@
             }
             ${
               o.status === 'verifying'
-                ? `<div class="order-info-banner">
-                    <div>
-                      <strong>正在核查转账是否成功（${escapeHtml(o.payment_trade_no || '等待核账')}）</strong>
-                      <div class="cell-sub">核查到账后此处将自动显示售后 QQ 与发货凭证。</div>
-                    </div>
-                    <button type="button" class="btn-ghost btn-sm order-refresh-status-btn" data-order-no="${escapeHtml(o.order_no)}" data-contact-email="${escapeHtml(o.contact_email)}" data-lookup-pin="${escapeHtml(o.lookup_pin || '')}">刷新核查状态</button>
-                  </div>`
+                ? o.after_sales_qq
+                  ? `<div class="order-info-banner">
+                      <div>
+                        <strong>已提交付款信息（${escapeHtml(o.payment_trade_no || '扫码付款')}）</strong>
+                        <div class="cell-sub">请添加售后客服 <strong>QQ：${escapeHtml(o.after_sales_qq)}</strong> 并发送订单号 <code class="inline-code">${escapeHtml(o.order_no)}</code> 核对到账后发货。</div>
+                      </div>
+                      <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(o.after_sales_qq)}">复制 QQ：${escapeHtml(o.after_sales_qq)}</button>
+                    </div>`
+                  : `<div class="order-info-banner">
+                      <div>
+                        <strong>正在核查转账是否成功（${escapeHtml(o.payment_trade_no || '等待核账')}）</strong>
+                        <div class="cell-sub">核查到账后此处将自动显示售后 QQ 与发货凭证。</div>
+                      </div>
+                      <button type="button" class="btn-ghost btn-sm order-refresh-status-btn" data-order-no="${escapeHtml(o.order_no)}" data-contact-email="${escapeHtml(o.contact_email)}" data-lookup-pin="${escapeHtml(o.lookup_pin || '')}">刷新核查状态</button>
+                    </div>`
                 : ''
             }
             ${

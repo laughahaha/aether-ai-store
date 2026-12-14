@@ -57,13 +57,21 @@ export function renderOrderCardHtml(order) {
 
     ${
       order.status === 'verifying'
-        ? `<div class="order-info-banner">
-            <div>
-              <strong>正在核查转账是否成功（${escapeHtml(order.payment_trade_no || '等待核账')}）</strong>
-              <div class="cell-sub">核查到账后此处将自动显示售后 QQ 与发货凭证。</div>
-            </div>
-            <button type="button" class="btn-ghost btn-sm order-refresh-status-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}" data-lookup-pin="${escapeHtml(order.lookup_pin || '')}">刷新核查状态</button>
-          </div>`
+        ? !config.qrListenerSecret
+          ? `<div class="order-info-banner">
+              <div>
+                <strong>已提交付款信息（${escapeHtml(order.payment_trade_no || '扫码付款')}）</strong>
+                <div class="cell-sub">请添加售后客服 <strong>QQ：${escapeHtml(config.afterSalesQQ)}</strong> 并发送订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code> 核对到账后安排发货。</div>
+              </div>
+              <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(config.afterSalesQQ)}">复制 QQ：${escapeHtml(config.afterSalesQQ)}</button>
+            </div>`
+          : `<div class="order-info-banner">
+              <div>
+                <strong>正在核查转账是否成功（${escapeHtml(order.payment_trade_no || '等待核账')}）</strong>
+                <div class="cell-sub">核查到账后此处将自动显示售后 QQ 与发货凭证。</div>
+              </div>
+              <button type="button" class="btn-ghost btn-sm order-refresh-status-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}" data-lookup-pin="${escapeHtml(order.lookup_pin || '')}">刷新核查状态</button>
+            </div>`
         : ''
     }
 

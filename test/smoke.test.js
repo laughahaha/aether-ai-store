@@ -287,6 +287,55 @@ async function runTests() {
   });
   assert.equal(merchantOverviewRes.status, 200);
 
+  // 8. Verify default personal-QR mode (when QR_LISTENER_SECRET is unset): pending hides QQ, submit-payment reveals QQ in right drawer immediately
+  const port2 = 3457;
+  const baseUrl2 = `http://127.0.0.1:${port2}`;
+  const dbPath2 = path.join(tempDir, 'test-personal-qr.db');
+  const srv2 = spawn('node', ['server.js'], {
+    cwd: path.resolve('d:/AAA/algorithm/1/ai-store'),
+    env: { ...process.env, PORT: String(port2), HOST: '127.0.0.1', SITE_URL: baseUrl2, DB_PATH: dbPath2, QR_LISTENER_SECRET: '' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  try {
+    for (let i = 0; i < 30; i += 1) {
+      try {
+        if ((await fetch(`${baseUrl2}/api/health`)).ok) break;
+      } catch {
+        // retry
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    const oRes = await fetch(`${baseUrl2}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: [{ productId: muse31b.id, quantity: 1 }],
+        contactEmail: 'pqr@test.local',
+        lookupPin: '112233',
+        paymentProvider: 'alipay_qr',
+      }),
+    });
+    assert.equal(oRes.status, 201);
+    const oData = await oRes.json();
+    assert.ok(!JSON.stringify(oData).includes('1625823652'));
+    const pRes = await fetch(`${baseUrl2}/api/orders/${oData.order.order_no}/submit-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lookupPin: '112233' }),
+    });
+    assert.equal(pRes.status, 200);
+    const pData = await pRes.json();
+    assert.equal(pData.order.status, 'verifying');
+    assert.equal(pData.order.delivery_content, '');
+    assert.equal(pData.afterSales.qq, '1625823652');
+  } finally {
+    if (srv2.exitCode === null) {
+      const p = new Promise((r) => srv2.once('exit', r));
+      srv2.kill();
+      await Promise.race([p, new Promise((r) => setTimeout(r, 2000))]);
+    }
+  }
+
   console.log('ALL SMOKE TESTS PASSED (15 SKUs, SEO, Auth, QR Switch, Auto-Verify Listener, Guest Lookup, Direct Recharge, Admin Fulfillment)');
 
   // 7. Verify TursoHttpAdapter Hrana v2/pipeline protocol against a mock HTTP/SQLite endpoint

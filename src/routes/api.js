@@ -79,7 +79,9 @@ async function completeOrderPayment(db, order, tradeNo) {
 
 function attachAfterSalesIfPaid(order) {
   if (!order) return null;
-  if (['paid', 'delivered'].includes(order.status)) {
+  const allowVerifyingQq = !config.qrListenerSecret;
+  const eligible = allowVerifyingQq ? ['verifying', 'paid', 'delivered'] : ['paid', 'delivered'];
+  if (eligible.includes(order.status)) {
     return { ...order, after_sales_qq: config.afterSalesQQ };
   }
   return order;
@@ -368,7 +370,10 @@ export async function handleApiRoute(req, res, url, db) {
       }
 
       const full = attachAfterSalesIfPaid(await getOrderWithItems(db, order));
-      const isVerified = ['paid', 'delivered'].includes(order.status);
+      const allowVerifyingQq = !config.qrListenerSecret;
+      const isVerified = (allowVerifyingQq ? ['verifying', 'paid', 'delivered'] : ['paid', 'delivered']).includes(
+        order.status
+      );
       return sendJson(res, 200, {
         ok: true,
         order: full,
@@ -410,7 +415,10 @@ export async function handleApiRoute(req, res, url, db) {
       }
 
       const updated = attachAfterSalesIfPaid(await getOrderWithItems(db, await db.get('SELECT * FROM orders WHERE id = ?', [order.id])));
-      const isVerified = ['paid', 'delivered'].includes(updated.status);
+      const allowVerifyingQq = !config.qrListenerSecret;
+      const isVerified = (allowVerifyingQq ? ['verifying', 'paid', 'delivered'] : ['paid', 'delivered']).includes(
+        updated.status
+      );
       return sendJson(res, 200, {
         ok: true,
         order: updated,
