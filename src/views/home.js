@@ -6,8 +6,8 @@ function getSeriesCoverArt(cat) {
     gemini: {
       code: '01',
       tag: 'GOOGLE AI',
-      headline: 'Gemini Pro',
-      sub: '活动号 · 成品号 · 直充 · 家庭组',
+      headline: 'Gemini Pro / Ultra',
+      sub: '活动号 · 成品号 · 直充 · 美区家庭组',
       grad: 'linear-gradient(135deg, rgba(59,130,246,0.28) 0%, rgba(139,92,246,0.22) 60%, rgba(15,23,42,0.92) 100%)',
     },
     gpt: {
@@ -27,8 +27,8 @@ function getSeriesCoverArt(cat) {
     google: {
       code: '04',
       tag: 'ACCOUNTS & PASS',
-      headline: 'Google & 多邻国',
-      sub: '随机地区 Gmail · Super 会员月卡',
+      headline: 'Google · 多邻国 · X',
+      sub: '随机地区 Gmail · Super 月卡 · X 账号',
       grad: 'linear-gradient(135deg, rgba(56,189,248,0.28) 0%, rgba(99,102,241,0.2) 60%, rgba(15,23,42,0.92) 100%)',
     },
     muse: {

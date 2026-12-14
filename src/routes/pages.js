@@ -22,7 +22,7 @@ export async function handlePageRoute(req, res, url, db) {
     const metaTags = buildMetaTags({
       title: 'AetherAI 智算严选 - GPT / Gemini / Claude / 谷歌 / Muse 在售服务商店',
       description:
-        '精选 Gemini系列、GPT系列、Claude系列、谷歌系列与 Muse系列 13 款 AI 订阅与算力 Token 服务。支持规格切换对比、自动发卡秒到、官方直充及独立订单追踪。',
+        `精选 Gemini系列、GPT系列、Claude系列、谷歌系列与 Muse系列 ${allProducts.length} 款 AI 订阅与算力 Token 服务。支持规格切换对比、自动发卡秒到、官方直充及独立订单追踪。`,
       keywords:
         'Gemini Pro 购买,ChatGPT Plus 官方直充,GPT Pro 100,Claude Pro 成品号,Google 邮箱购买,多邻国Super月卡,Muse Token,AI 会员代充',
       canonicalPath: '/',

@@ -45,8 +45,8 @@ export const config = {
   adminEmail: process.env.ADMIN_EMAIL || 'admin@aetherai.store',
   adminPassword: process.env.ADMIN_PASSWORD || 'Admin@2026!',
   afterSalesQQ: process.env.AFTER_SALES_QQ || '1625823652',
-  wechatQrImage: '/images/wechat-pay-qr.jpg',
-  alipayQrImage: '/images/alipay-qr.jpg',
+  wechatQrImage: `/images/wechat-pay-qr.jpg?v=${ASSET_VERSION}`,
+  alipayQrImage: `/images/alipay-qr.jpg?v=${ASSET_VERSION}`,
   qrListenerSecret: process.env.QR_LISTENER_SECRET || '',
   payment: {
     defaultProvider: process.env.PAYMENT_DEFAULT_PROVIDER || 'wechat_qr',

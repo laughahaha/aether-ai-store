@@ -29,7 +29,7 @@ function tryServeStatic(res, pathname) {
 
   const ext = path.extname(fullPath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-  const cacheControl = ext === '.js' || ext === '.css' ? 'no-cache, must-revalidate' : 'public, max-age=3600';
+  const cacheControl = 'no-cache, must-revalidate';
   res.writeHead(200, {
     'Content-Type': contentType,
     'Cache-Control': cacheControl,

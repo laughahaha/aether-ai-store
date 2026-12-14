@@ -61,6 +61,7 @@ async function runTests() {
     '【成品号】Gemini Pro 3个月',
     '【官方直充】Gemini Pro 1个月',
     '【家庭组】Gemini Pro 1个月',
+    'Ultra 5x 美区家庭组',
     '【官方直充】GPT Go 1个月',
     '【官方直充】GPT Plus 1个月',
     '【成品号】GPT Plus 1个月',
@@ -68,6 +69,7 @@ async function runTests() {
     '【成品号】Claude pro 1个月',
     'Google 邮箱账户随机地区',
     '多邻国Super会员月卡',
+    'X账号',
     '10亿Token',
     '310亿Token',
   ];
@@ -114,9 +116,13 @@ async function runTests() {
   // 3. Create real WeChat QR order -> switch to Alipay QR -> submit-payment (still no QQ) -> auto QR listener verifies -> status returns QQ
   const productsRes = await fetch(`${baseUrl}/api/products`);
   const { products } = await productsRes.json();
-  assert.equal(products.length, 13);
+  assert.equal(products.length, 15);
   const muse31b = products.find((p) => p.slug === 'muse-token-31b');
   const gptPlusDirect = products.find((p) => p.slug === 'gpt-plus-1m-direct');
+  const ultra5x = products.find((p) => p.slug === 'gemini-ultra-5x-family');
+  const xAccount = products.find((p) => p.slug === 'x-account');
+  assert.equal(ultra5x.price_cny, 191);
+  assert.equal(xAccount.price_cny, 9);
 
   const order1Res = await fetch(`${baseUrl}/api/orders`, {
     method: 'POST',
@@ -132,7 +138,7 @@ async function runTests() {
   const order1Data = await order1Res.json();
   assert.equal(order1Data.order.total_cny, 36);
   assert.equal(order1Data.order.status, 'pending');
-  assert.equal(order1Data.payment.qrImage, '/images/wechat-pay-qr.jpg');
+  assert.ok(order1Data.payment.qrImage.startsWith('/images/wechat-pay-qr.jpg'));
   assert.ok(!JSON.stringify(order1Data).includes('1625823652'), 'Pending order response must NOT disclose QQ');
 
   // Switch channel to Alipay QR
@@ -143,7 +149,7 @@ async function runTests() {
   });
   assert.equal(swRes.status, 200);
   const swData = await swRes.json();
-  assert.equal(swData.payment.qrImage, '/images/alipay-qr.jpg');
+  assert.ok(swData.payment.qrImage.startsWith('/images/alipay-qr.jpg'));
 
   const submitPayRes = await fetch(`${baseUrl}/api/orders/${order1Data.order.order_no}/submit-payment`, {
     method: 'POST',
@@ -262,7 +268,7 @@ async function runTests() {
   assert.equal(fulfilled.status, 'delivered');
   assert.ok(fulfilled.delivery_content.includes('myopenai@gmail.com'));
 
-  console.log('ALL SMOKE TESTS PASSED (13 SKUs, SEO, Auth, Auto-delivery, Guest Lookup, Direct Recharge, Admin Fulfillment)');
+  console.log('ALL SMOKE TESTS PASSED (15 SKUs, SEO, Auth, QR Switch, Auto-Verify Listener, Guest Lookup, Direct Recharge, Admin Fulfillment)');
 
   // 7. Verify TursoHttpAdapter Hrana v2/pipeline protocol against a mock HTTP/SQLite endpoint
   const memDb = new DatabaseSync(':memory:');

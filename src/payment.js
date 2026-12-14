@@ -9,7 +9,7 @@ export const PAYMENT_PROVIDERS = [
     enabled: true,
     mode: 'qr_manual',
     qrImage: config.wechatQrImage,
-    description: '使用微信扫一扫「智算严选」经营收款码支付，付款后自动/核查到账即在右侧面板展示售后 QQ。',
+    description: '',
   },
   {
     id: 'alipay_qr',
@@ -18,7 +18,7 @@ export const PAYMENT_PROVIDERS = [
     enabled: true,
     mode: 'qr_manual',
     qrImage: config.alipayQrImage,
-    description: '使用支付宝扫一扫收款码支付，付款后自动/核查到账即在右侧面板展示售后 QQ。',
+    description: '',
   },
   {
     id: 'alipay',

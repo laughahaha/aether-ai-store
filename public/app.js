@@ -183,7 +183,7 @@
         <input type="radio" name="paymentProvider" value="${escapeHtml(pv.id)}" ${selectedProvider === pv.id ? 'checked' : ''} />
         <div>
           <strong>${escapeHtml(pv.name)}</strong>
-          <div class="cell-sub">${escapeHtml(pv.description)}</div>
+          ${pv.description ? `<div class="cell-sub">${escapeHtml(pv.description)}</div>` : ''}
         </div>
       </label>`
       )
@@ -386,18 +386,11 @@
                 <div class="qr-image-frame">
                   <img src="${escapeHtml(qrSrc)}" alt="智算严选${channelLabel}收款码" />
                 </div>
-                <p class="qr-hint-text">
-                  请使用手机<strong>${channelLabel}</strong>扫描上方收款码支付 <strong>${formatCny(order.total_cny)}</strong>，付款时建议备注订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>。
-                </p>
-                <div class="verify-live-pill">
-                  <span class="pulse-dot"></span>
-                  <span>正在自动监测转账结果（每 3 秒刷新）</span>
-                </div>
                 <div class="form-field" style="margin-bottom:10px;">
-                  <label for="drawerPayerRef">付款昵称 / 转账单号后 4 位（选填，加快核账）</label>
+                  <label for="drawerPayerRef">付款昵称 / 转账单号后 4 位（选填）</label>
                   <input id="drawerPayerRef" type="text" placeholder="例如：尾号 8291 / 已备注单号" />
                 </div>
-                <button type="button" class="btn-primary btn-block" id="drawerConfirmPaidBtn">我已完成${channelLabel}付款 · 核查到账</button>
+                <button type="button" class="btn-primary btn-block" id="drawerConfirmPaidBtn">已完成付款</button>
               </div>`
             : ''
         }
@@ -505,7 +498,7 @@
         showToast(err.message);
         if (btn) {
           btn.disabled = false;
-          btn.textContent = `我已完成${channelLabel}付款 · 核查到账`;
+          btn.textContent = '已完成付款';
         }
       }
     });
@@ -986,11 +979,10 @@
                 ? `<div class="order-qr-pay-box">
                     <img src="${escapeHtml(orderQrSrc)}" alt="${orderChannelName}收款码" class="order-qr-thumb" />
                     <div class="order-qr-info">
-                      <strong>请使用${orderChannelName}扫码支付 ${formatCny(o.total_cny)}</strong>
-                      <p>建议付款备注填写订单号 <code class="inline-code">${escapeHtml(o.order_no)}</code>，完成支付后点击下方按钮开始核查到账。</p>
-                      <div class="order-qr-form-row">
+                      <strong>${orderChannelName}收款码 · ${formatCny(o.total_cny)}</strong>
+                      <div class="order-qr-form-row" style="margin-top:10px;">
                         <input type="text" class="inline-pay-ref-input" placeholder="选填：付款昵称 / 转账单号后4位" />
-                        <button type="button" class="btn-primary btn-sm order-submit-pay-btn" data-order-no="${escapeHtml(o.order_no)}" data-contact-email="${escapeHtml(o.contact_email)}" data-lookup-pin="${escapeHtml(o.lookup_pin || '')}">我已完成付款 · 核查到账</button>
+                        <button type="button" class="btn-primary btn-sm order-submit-pay-btn" data-order-no="${escapeHtml(o.order_no)}" data-contact-email="${escapeHtml(o.contact_email)}" data-lookup-pin="${escapeHtml(o.lookup_pin || '')}">已完成付款</button>
                       </div>
                     </div>
                   </div>`

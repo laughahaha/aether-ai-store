@@ -34,7 +34,7 @@ export function renderAdminPage({ user, stats, orders, products, providers }) {
       <div class="page-head">
         <span class="section-eyebrow">ADMINISTRATION</span>
         <h1>订单发货与商品运营后台</h1>
-        <p>实时处理「官方直充 / 家庭组」待发货订单、管理 13 款 SKU 库存价格，以及查看支付网关适配器接入状态。</p>
+        <p>实时处理「官方直充 / 家庭组」待发货订单、管理 ${products.length} 款 SKU 库存价格，以及查看支付网关适配器接入状态。</p>
       </div>
 
       <div class="kpi-grid">

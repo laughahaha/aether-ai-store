@@ -44,11 +44,10 @@ export function renderOrderCardHtml(order) {
             return `<div class="order-qr-pay-box">
             <img src="${escapeHtml(qrSrc)}" alt="${channelName}收款码" class="order-qr-thumb" />
             <div class="order-qr-info">
-              <strong>请使用${channelName}扫码支付 ${formatCny(order.total_cny)}</strong>
-              <p>建议付款备注填写订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>，完成支付后点击下方按钮开始核查到账。</p>
-              <div class="order-qr-form-row">
+              <strong>${channelName}收款码 · ${formatCny(order.total_cny)}</strong>
+              <div class="order-qr-form-row" style="margin-top:10px;">
                 <input type="text" class="inline-pay-ref-input" placeholder="选填：付款昵称 / 转账单号后4位" />
-                <button type="button" class="btn-primary btn-sm order-submit-pay-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}" data-lookup-pin="${escapeHtml(order.lookup_pin || '')}">我已完成付款 · 核查到账</button>
+                <button type="button" class="btn-primary btn-sm order-submit-pay-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}" data-lookup-pin="${escapeHtml(order.lookup_pin || '')}">已完成付款</button>
               </div>
             </div>
           </div>`;
