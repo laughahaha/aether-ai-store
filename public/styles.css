@@ -2677,3 +2677,60 @@ textarea {
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+
+
+/* Auto-verification & Dual QR Channel Styles */
+.verify-live-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  margin: 2px auto 6px;
+}
+
+.verifying-panel {
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+}
+
+.verifying-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.spinner-ring {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(96, 165, 250, 0.25);
+  border-top-color: #60a5fa;
+  animation: spinRing 0.9s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes spinRing {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.qq-verified-badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: #34d399;
+}
+
+.qq-inline-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

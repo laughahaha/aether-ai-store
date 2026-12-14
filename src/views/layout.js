@@ -203,32 +203,6 @@ export function renderLayout({
     </div>
   </div>
 
-  <!-- After-Sales QQ Popup Modal -->
-  <div class="modal-backdrop" id="afterSalesModal" hidden>
-    <div class="modal-card glass-card after-sales-modal" role="dialog" aria-modal="true" aria-labelledby="afterSalesTitle">
-      <div class="modal-header">
-        <div class="after-sales-title-wrap">
-          <span class="after-sales-check" aria-hidden="true">✓</span>
-          <h3 id="afterSalesTitle">付款信息已提交 · 请添加售后发货</h3>
-        </div>
-        <button type="button" class="icon-close" id="closeAfterSalesBtn" aria-label="关闭">✕</button>
-      </div>
-      <p class="after-sales-desc">
-        感谢购买！为确保第一时间为您核实收款并完成发卡 / 官方直充，请立即添加下方售后客服 QQ，并发送您的订单号：
-      </p>
-      <div class="qq-highlight-box">
-        <span class="qq-label">售后客服 QQ</span>
-        <strong class="qq-number mono" id="afterSalesQqNumber"></strong>
-        <button type="button" class="btn-primary btn-sm" id="copyAfterSalesQqBtn" data-qq="">一键复制 QQ 号</button>
-      </div>
-      <div class="after-sales-order-meta" id="afterSalesOrderMeta"></div>
-      <div class="after-sales-actions">
-        <button type="button" class="btn-ghost btn-sm" id="copyAfterSalesOrderBtn">复制订单号</button>
-        <a href="/orders" class="btn-ghost btn-sm" id="afterSalesGoOrdersLink">前往订单中心查看</a>
-      </div>
-    </div>
-  </div>
-
   <!-- Toast Notification -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 

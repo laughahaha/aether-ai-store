@@ -1,3 +1,4 @@
+import { config } from '../config.js';
 import { escapeHtml, formatCny, formatDateTime, getStatusMeta } from '../utils.js';
 
 export function renderAdminPage({ user, stats, orders, products, providers }) {
@@ -106,6 +107,11 @@ export function renderAdminPage({ user, stats, orders, products, providers }) {
                           </td>
                           <td>
                             <div class="table-actions">
+                              ${
+                                o.status === 'pending' || o.status === 'verifying'
+                                  ? `<button type="button" class="btn-ghost btn-xs confirm-paid-btn" data-order-no="${escapeHtml(o.order_no)}">确认收款</button>`
+                                  : ''
+                              }
                               <button
                                 type="button"
                                 class="btn-primary btn-xs open-fulfill-btn"
@@ -164,8 +170,14 @@ export function renderAdminPage({ user, stats, orders, products, providers }) {
 
       <div class="admin-panel glass-card">
         <div class="admin-panel-head">
-          <h2>支付网关适配器状态</h2>
-          <span class="cell-sub">回调地址格式：/api/payments/notify/:provider</span>
+          <h2>自动核账监听 &amp; 支付网关状态</h2>
+          <span class="cell-sub">监听接口：/api/payments/notify/qr-listener</span>
+        </div>
+        <div class="order-info-banner" style="margin-top:0;margin-bottom:14px;">
+          <div>
+            <strong>个人收款码自动核查状态：${config.qrListenerSecret ? '已开启自动监听验签' : '未配置 QR_LISTENER_SECRET（当前由后台手动点击「确认收款」）'}</strong>
+            <div class="cell-sub">手机端收款监控软件（如 VMQ / Tasker / 通知监听）将收款金额与备注 POST 至 <code class="inline-code">${escapeHtml(config.siteUrl)}/api/payments/notify/qr-listener</code>（携带请求头 <code class="inline-code">x-listener-secret</code>），系统即可自动核查到账并在买家右侧面板弹出售后 QQ。</div>
+          </div>
         </div>
         <div class="provider-grid">
           ${providers

@@ -37,17 +37,22 @@ export function renderOrderCardHtml(order) {
 
     ${
       order.status === 'pending'
-        ? `<div class="order-qr-pay-box">
-            <img src="${escapeHtml(config.wechatQrImage)}" alt="微信支付收款码" class="order-qr-thumb" />
+        ? (() => {
+            const isAlipay = order.payment_provider === 'alipay_qr';
+            const qrSrc = isAlipay ? config.alipayQrImage : config.wechatQrImage;
+            const channelName = isAlipay ? '支付宝' : '微信';
+            return `<div class="order-qr-pay-box">
+            <img src="${escapeHtml(qrSrc)}" alt="${channelName}收款码" class="order-qr-thumb" />
             <div class="order-qr-info">
-              <strong>请使用微信扫码支付 ${formatCny(order.total_cny)}</strong>
-              <p>建议付款备注填写订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>，完成支付后点击下方按钮即可获取售后发货联系方式。</p>
+              <strong>请使用${channelName}扫码支付 ${formatCny(order.total_cny)}</strong>
+              <p>建议付款备注填写订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>，完成支付后点击下方按钮开始核查到账。</p>
               <div class="order-qr-form-row">
-                <input type="text" class="inline-pay-ref-input" placeholder="选填：付款微信昵称或转账备注" />
-                <button type="button" class="btn-primary btn-sm order-submit-pay-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}" data-lookup-pin="${escapeHtml(order.lookup_pin || '')}">我已完成微信付款</button>
+                <input type="text" class="inline-pay-ref-input" placeholder="选填：付款昵称 / 转账单号后4位" />
+                <button type="button" class="btn-primary btn-sm order-submit-pay-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}" data-lookup-pin="${escapeHtml(order.lookup_pin || '')}">我已完成付款 · 核查到账</button>
               </div>
             </div>
-          </div>`
+          </div>`;
+          })()
         : ''
     }
 
@@ -55,10 +60,10 @@ export function renderOrderCardHtml(order) {
       order.status === 'verifying'
         ? `<div class="order-info-banner">
             <div>
-              <strong>已提交付款信息（${escapeHtml(order.payment_trade_no || '微信扫码')}）</strong>
-              <div class="cell-sub">请添加售后客服 <strong>QQ：${escapeHtml(config.afterSalesQQ)}</strong> 并发送订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code> 核对发货。</div>
+              <strong>正在核查转账是否成功（${escapeHtml(order.payment_trade_no || '等待核账')}）</strong>
+              <div class="cell-sub">核查到账后此处将自动显示售后 QQ 与发货凭证。</div>
             </div>
-            <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(config.afterSalesQQ)}">复制 QQ：${escapeHtml(config.afterSalesQQ)}</button>
+            <button type="button" class="btn-ghost btn-sm order-refresh-status-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}" data-lookup-pin="${escapeHtml(order.lookup_pin || '')}">刷新核查状态</button>
           </div>`
         : ''
     }
@@ -67,8 +72,10 @@ export function renderOrderCardHtml(order) {
       order.status === 'paid'
         ? `<div class="order-info-banner">
             <div>
-              付款已核实（流水：<code>${escapeHtml(order.payment_trade_no || '-')}</code>）。正在为您加急处理发货，如需加急请联系售后 QQ：${escapeHtml(config.afterSalesQQ)}。
+              <strong>转账核查成功！收款已确认</strong>
+              <div class="cell-sub">请添加售后客服 <strong>QQ：${escapeHtml(config.afterSalesQQ)}</strong> 并发送订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code> 获取发货。</div>
             </div>
+            <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(config.afterSalesQQ)}">复制 QQ：${escapeHtml(config.afterSalesQQ)}</button>
           </div>`
         : ''
     }

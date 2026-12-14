@@ -22,6 +22,7 @@ const serverProc = spawn('node', ['server.js'], {
     DB_PATH: dbPath,
     ADMIN_EMAIL: 'admin@test.local',
     ADMIN_PASSWORD: 'TestAdminPassword123',
+    QR_LISTENER_SECRET: 'test-listener-secret-2026',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -100,15 +101,17 @@ async function runTests() {
   const userCookie = extractCookie(regRes);
   assert.ok(userCookie.includes('aether_sid='), 'Expected session cookie');
 
-  // Verify WeChat Pay QR image is served AND After-Sales QQ is NOT leaked before payment
+  // Verify WeChat & Alipay QR images are served, popup modal removed, and QQ is NOT leaked before verification
   const qrImgRes = await fetch(`${baseUrl}/images/wechat-pay-qr.jpg`);
   assert.equal(qrImgRes.status, 200);
-  assert.ok(homeHtml.includes('afterSalesModal'), 'Missing after-sales QQ modal shell');
+  const aliImgRes = await fetch(`${baseUrl}/images/alipay-qr.jpg`);
+  assert.equal(aliImgRes.status, 200);
+  assert.ok(!homeHtml.includes('afterSalesModal'), 'Centered popup modal should be removed');
   assert.ok(!homeHtml.includes('1625823652'), 'After-sales QQ must NOT be leaked before payment');
   const appJsText = await (await fetch(`${baseUrl}/app.js`)).text();
   assert.ok(!appJsText.includes('1625823652'), 'After-sales QQ must NOT be hardcoded in public app.js');
 
-  // 3. Create real WeChat QR order (Muse 310亿Token, ￥18) & submit payment confirmation
+  // 3. Create real WeChat QR order -> switch to Alipay QR -> submit-payment (still no QQ) -> auto QR listener verifies -> status returns QQ
   const productsRes = await fetch(`${baseUrl}/api/products`);
   const { products } = await productsRes.json();
   assert.equal(products.length, 13);
@@ -130,17 +133,63 @@ async function runTests() {
   assert.equal(order1Data.order.total_cny, 36);
   assert.equal(order1Data.order.status, 'pending');
   assert.equal(order1Data.payment.qrImage, '/images/wechat-pay-qr.jpg');
-  assert.ok(!JSON.stringify(order1Data).includes('1625823652'), 'Pending order response must NOT disclose QQ before payment');
+  assert.ok(!JSON.stringify(order1Data).includes('1625823652'), 'Pending order response must NOT disclose QQ');
+
+  // Switch channel to Alipay QR
+  const swRes = await fetch(`${baseUrl}/api/orders/${order1Data.order.order_no}/switch-channel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+    body: JSON.stringify({ paymentProvider: 'alipay_qr' }),
+  });
+  assert.equal(swRes.status, 200);
+  const swData = await swRes.json();
+  assert.equal(swData.payment.qrImage, '/images/alipay-qr.jpg');
 
   const submitPayRes = await fetch(`${baseUrl}/api/orders/${order1Data.order.order_no}/submit-payment`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: userCookie },
-    body: JSON.stringify({ paymentRef: '微信昵称Test' }),
+    body: JSON.stringify({ paymentRef: '支付宝尾号1234' }),
   });
   assert.equal(submitPayRes.status, 200);
   const submitPayData = await submitPayRes.json();
   assert.equal(submitPayData.order.status, 'verifying');
-  assert.equal(submitPayData.afterSales.qq, '1625823652');
+  assert.equal(submitPayData.afterSales, null, 'QQ must remain hidden while verifying');
+  assert.ok(!JSON.stringify(submitPayData).includes('1625823652'));
+
+  // Status poll before verification -> still no QQ
+  const preStatusRes = await fetch(`${baseUrl}/api/orders/${order1Data.order.order_no}/status`, {
+    headers: { Cookie: userCookie },
+  });
+  assert.equal(preStatusRes.status, 200);
+  const preStatusData = await preStatusRes.json();
+  assert.equal(preStatusData.afterSales, null);
+
+  // Automated QR listener webhook confirms transfer of ￥36 via Alipay
+  const badListenerRes = await fetch(`${baseUrl}/api/payments/notify/qr-listener`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-listener-secret': 'wrong-secret' },
+    body: JSON.stringify({ amount: 36, channel: 'alipay', remark: order1Data.order.order_no }),
+  });
+  assert.equal(badListenerRes.status, 401);
+
+  const listenerRes = await fetch(`${baseUrl}/api/payments/notify/qr-listener`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-listener-secret': 'test-listener-secret-2026' },
+    body: JSON.stringify({ amount: 36, channel: 'alipay', remark: `付款 ${order1Data.order.order_no}` }),
+  });
+  assert.equal(listenerRes.status, 200);
+  const listenerData = await listenerRes.json();
+  assert.equal(listenerData.matched, true);
+  assert.equal(listenerData.order.status, 'paid');
+
+  // Status poll after verification -> NOW reveals afterSales.qq === '1625823652'
+  const postStatusRes = await fetch(`${baseUrl}/api/orders/${order1Data.order.order_no}/status`, {
+    headers: { Cookie: userCookie },
+  });
+  assert.equal(postStatusRes.status, 200);
+  const postStatusData = await postStatusRes.json();
+  assert.equal(postStatusData.order.status, 'paid');
+  assert.equal(postStatusData.afterSales.qq, '1625823652');
 
   // Ensure disabled mock-pay returns 403 in production mode
   const blockedMockRes = await fetch(`${baseUrl}/api/orders/${order1Data.order.order_no}/mock-pay`, {

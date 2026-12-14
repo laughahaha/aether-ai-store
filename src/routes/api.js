@@ -15,6 +15,7 @@ import {
   createPaymentIntent,
   getCheckoutProviders,
   PAYMENT_PROVIDERS,
+  verifyQrListenerRequest,
   verifyWebhookSignature,
 } from '../payment.js';
 import { generateOrderNo, isValidEmail, readJsonBody, sendJson } from '../utils.js';
@@ -78,10 +79,42 @@ async function completeOrderPayment(db, order, tradeNo) {
 
 function attachAfterSalesIfPaid(order) {
   if (!order) return null;
-  if (['verifying', 'paid', 'delivered'].includes(order.status)) {
+  if (['paid', 'delivered'].includes(order.status)) {
     return { ...order, after_sales_qq: config.afterSalesQQ };
   }
   return order;
+}
+
+function normalizeQrChannel(raw) {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === '2' || val.includes('alipay') || val.includes('zfb') || val.includes('支付宝')) return 'alipay_qr';
+  if (val === '1' || val.includes('wechat') || val.includes('wx') || val.includes('微信')) return 'wechat_qr';
+  return '';
+}
+
+async function markOrderVerifiedPaid(db, order, tradeNo, channelOverride = '') {
+  if (!order) return null;
+  if (['paid', 'delivered'].includes(order.status)) {
+    return getOrderWithItems(db, order);
+  }
+  if (['pending', 'verifying'].includes(order.status)) {
+    const items = await db.all('SELECT * FROM order_items WHERE order_id = ?', [order.id]);
+    for (const item of items) {
+      await db.run('UPDATE products SET sold_count = sold_count + ? WHERE id = ?', [item.quantity, item.product_id]);
+    }
+  }
+  const nextProvider = channelOverride || order.payment_provider;
+  await db.run(
+    `UPDATE orders
+     SET status = 'paid',
+         payment_provider = ?,
+         payment_trade_no = ?,
+         paid_at = COALESCE(paid_at, datetime('now'))
+     WHERE id = ?`,
+    [nextProvider, tradeNo || order.payment_trade_no, order.id]
+  );
+  const updated = await db.get('SELECT * FROM orders WHERE id = ?', [order.id]);
+  return attachAfterSalesIfPaid(await getOrderWithItems(db, updated));
 }
 
 export async function handleApiRoute(req, res, url, db) {
@@ -290,6 +323,59 @@ export async function handleApiRoute(req, res, url, db) {
       });
     }
 
+    const switchChannelMatch = pathname.match(/^\/api\/orders\/([A-Za-z0-9_-]+)\/switch-channel$/);
+    if (method === 'POST' && switchChannelMatch) {
+      const orderNo = switchChannelMatch[1];
+      const body = await readJsonBody(req);
+      const user = await getCurrentUser(db, req);
+      const order = await db.get('SELECT * FROM orders WHERE order_no = ?', [orderNo]);
+      if (!order) return sendJson(res, 404, { ok: false, error: '未找到该订单' });
+
+      const isOwner = user && order.user_id === user.id;
+      const pinMatches = body.lookupPin && String(body.lookupPin) === order.lookup_pin;
+      const emailMatches = body.contactEmail && String(body.contactEmail).trim().toLowerCase() === order.contact_email;
+      if (!isOwner && !pinMatches && !emailMatches) {
+        return sendJson(res, 403, { ok: false, error: '无权修改该订单支付方式' });
+      }
+      if (order.status !== 'pending') {
+        return sendJson(res, 409, { ok: false, error: '当前订单状态不可切换收款通道' });
+      }
+      const nextProvider = String(body.paymentProvider || '').trim();
+      if (!['wechat_qr', 'alipay_qr'].includes(nextProvider)) {
+        return sendJson(res, 400, { ok: false, error: '无效的扫码渠道' });
+      }
+      await db.run('UPDATE orders SET payment_provider = ? WHERE id = ?', [nextProvider, order.id]);
+      const updated = await getOrderWithItems(db, await db.get('SELECT * FROM orders WHERE id = ?', [order.id]));
+      const paymentIntent = createPaymentIntent(updated, nextProvider);
+      return sendJson(res, 200, { ok: true, order: updated, payment: paymentIntent });
+    }
+
+    const statusMatch = pathname.match(/^\/api\/orders\/([A-Za-z0-9_-]+)\/status$/);
+    if (method === 'GET' && statusMatch) {
+      const orderNo = statusMatch[1];
+      const user = await getCurrentUser(db, req);
+      const order = await db.get('SELECT * FROM orders WHERE order_no = ?', [orderNo]);
+      if (!order) return sendJson(res, 404, { ok: false, error: '未找到该订单' });
+
+      const qPin = url.searchParams.get('pin') || '';
+      const qEmail = (url.searchParams.get('email') || '').trim().toLowerCase();
+      const isOwner = user && order.user_id === user.id;
+      const pinMatches = qPin && qPin === order.lookup_pin;
+      const emailMatches = qEmail && qEmail === order.contact_email;
+      if (!isOwner && !pinMatches && !emailMatches) {
+        return sendJson(res, 403, { ok: false, error: '无权查询该订单状态' });
+      }
+
+      const full = attachAfterSalesIfPaid(await getOrderWithItems(db, order));
+      const isVerified = ['paid', 'delivered'].includes(order.status);
+      return sendJson(res, 200, {
+        ok: true,
+        order: full,
+        afterSales: isVerified ? { qq: config.afterSalesQQ } : null,
+        qrListenerEnabled: Boolean(config.qrListenerSecret),
+      });
+    }
+
     const submitPayMatch = pathname.match(/^\/api\/orders\/([A-Za-z0-9_-]+)\/submit-payment$/);
     if (method === 'POST' && submitPayMatch) {
       const orderNo = submitPayMatch[1];
@@ -308,9 +394,10 @@ export async function handleApiRoute(req, res, url, db) {
 
       if (order.status === 'pending') {
         const payerNote = String(body.paymentRef || '').trim().slice(0, 80);
+        const channelLabel = order.payment_provider === 'alipay_qr' ? '支付宝扫码' : '微信扫码';
         const tradeSummary = payerNote
-          ? `微信扫码 | ${payerNote}`
-          : order.payment_trade_no || `WXQR-${Date.now().toString(36).toUpperCase()}`;
+          ? `${channelLabel} | ${payerNote}`
+          : order.payment_trade_no || `${channelLabel} | 待核账`;
         await db.run(
           `UPDATE orders
            SET status = 'verifying',
@@ -321,11 +408,13 @@ export async function handleApiRoute(req, res, url, db) {
         );
       }
 
-      const updated = await getOrderWithItems(db, await db.get('SELECT * FROM orders WHERE id = ?', [order.id]));
+      const updated = attachAfterSalesIfPaid(await getOrderWithItems(db, await db.get('SELECT * FROM orders WHERE id = ?', [order.id])));
+      const isVerified = ['paid', 'delivered'].includes(updated.status);
       return sendJson(res, 200, {
         ok: true,
         order: updated,
-        afterSales: { qq: config.afterSalesQQ },
+        afterSales: isVerified ? { qq: config.afterSalesQQ } : null,
+        qrListenerEnabled: Boolean(config.qrListenerSecret),
       });
     }
 
@@ -381,6 +470,60 @@ export async function handleApiRoute(req, res, url, db) {
       return sendJson(res, 200, { ok: true, order: attachAfterSalesIfPaid(await getOrderWithItems(db, order)) });
     }
 
+    if (method === 'POST' && pathname === '/api/payments/notify/qr-listener') {
+      const body = await readJsonBody(req);
+      const auth = verifyQrListenerRequest(body, req.headers);
+      if (!auth.ok) {
+        return sendJson(res, auth.status || 401, { ok: false, error: auth.reason });
+      }
+
+      const amount = Number(body.amount ?? body.price ?? 0);
+      const channel = normalizeQrChannel(body.channel ?? body.type);
+      const remark = String(body.remark ?? body.param ?? '').trim();
+      let orderNo = String(body.orderNo || body.payId || '').trim().toUpperCase();
+      if (!orderNo && remark) {
+        const m = remark.match(/AE[A-Z0-9]{8,}/i);
+        if (m) orderNo = m[0].toUpperCase();
+      }
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return sendJson(res, 400, { ok: false, error: '收款金额无效' });
+      }
+
+      let matchedOrder = null;
+      if (orderNo) {
+        const candidate = await db.get("SELECT * FROM orders WHERE order_no = ? AND status IN ('pending', 'verifying')", [
+          orderNo,
+        ]);
+        if (candidate && Math.abs(Number(candidate.total_cny) - amount) < 0.01) {
+          matchedOrder = candidate;
+        }
+      } else {
+        const candidates = await db.all(
+          `SELECT * FROM orders
+           WHERE status IN ('pending', 'verifying')
+             AND ABS(total_cny - ?) < 0.01
+             AND created_at >= datetime('now', '-30 minutes')
+           ORDER BY created_at DESC
+           LIMIT 2`,
+          [amount]
+        );
+        if (candidates.length === 1) {
+          matchedOrder = candidates[0];
+        } else if (candidates.length > 1) {
+          return sendJson(res, 409, { ok: false, error: '存在多笔同金额待核账订单，请在收款备注中携带订单号' });
+        }
+      }
+
+      if (!matchedOrder) {
+        return sendJson(res, 404, { ok: false, error: '未匹配到待支付的对应金额订单' });
+      }
+
+      const tradeNo = String(body.tradeNo || `AUTO-${channel || 'QR'}-${Date.now().toString(36).toUpperCase()}`);
+      const updated = await markOrderVerifiedPaid(db, matchedOrder, tradeNo, channel);
+      return sendJson(res, 200, { ok: true, matched: true, order: updated });
+    }
+
     const notifyMatch = pathname.match(/^\/api\/payments\/notify\/([a-z0-9_-]+)$/);
     if (method === 'POST' && notifyMatch) {
       const providerId = notifyMatch[1];
@@ -420,6 +563,17 @@ export async function handleApiRoute(req, res, url, db) {
         products,
         providers: PAYMENT_PROVIDERS,
       });
+    }
+
+    const confirmPaidMatch = pathname.match(/^\/api\/admin\/orders\/([A-Za-z0-9_-]+)\/confirm-paid$/);
+    if (method === 'POST' && confirmPaidMatch) {
+      const admin = await requireAdmin(db, req, res);
+      if (!admin) return;
+      const orderNo = confirmPaidMatch[1];
+      const order = await db.get('SELECT * FROM orders WHERE order_no = ?', [orderNo]);
+      if (!order) return sendJson(res, 404, { ok: false, error: '订单不存在' });
+      const updated = await markOrderVerifiedPaid(db, order, order.payment_trade_no || `ADMIN-PAID-${Date.now()}`);
+      return sendJson(res, 200, { ok: true, order: updated });
     }
 
     const fulfillMatch = pathname.match(/^\/api\/admin\/orders\/([A-Za-z0-9_-]+)\/fulfill$/);

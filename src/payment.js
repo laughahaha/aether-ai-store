@@ -4,17 +4,26 @@ import { config } from './config.js';
 export const PAYMENT_PROVIDERS = [
   {
     id: 'wechat_qr',
-    name: '微信扫码支付（官方经营收款码）',
+    name: '微信支付（扫码收款）',
     shortName: '微信支付',
     enabled: true,
     mode: 'qr_manual',
     qrImage: config.wechatQrImage,
-    description: '提交订单后将弹出「智算严选」微信经营收款码，扫码支付并确认后即可获取售后发货联系通道。',
+    description: '使用微信扫一扫「智算严选」经营收款码支付，付款后自动/核查到账即在右侧面板展示售后 QQ。',
+  },
+  {
+    id: 'alipay_qr',
+    name: '支付宝（扫码收款）',
+    shortName: '支付宝',
+    enabled: true,
+    mode: 'qr_manual',
+    qrImage: config.alipayQrImage,
+    description: '使用支付宝扫一扫收款码支付，付款后自动/核查到账即在右侧面板展示售后 QQ。',
   },
   {
     id: 'alipay',
-    name: '支付宝官方接口（预留）',
-    shortName: '支付宝',
+    name: '支付宝官方商户 API（预留）',
+    shortName: '支付宝API',
     enabled: Boolean(config.payment.alipay.appId && config.payment.alipay.privateKey),
     mode: 'redirect_or_qr',
     description: '已在后端预留当面付 / 电脑网站支付签名与异步回调钩子，配置 ALIPAY_* 环境变量即可启用。',
@@ -47,16 +56,17 @@ export function getProviderMeta(providerId) {
 
 export function createPaymentIntent(order, providerId = config.payment.defaultProvider) {
   const provider = getProviderMeta(providerId);
-  const tradeNo = `WX${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const prefix = provider.id === 'alipay_qr' ? 'ALI' : 'WX';
+  const tradeNo = `${prefix}${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
-  if (provider.id === 'wechat_qr') {
+  if (provider.id === 'wechat_qr' || provider.id === 'alipay_qr') {
     return {
-      provider: 'wechat_qr',
+      provider: provider.id,
       tradeNo,
       ready: true,
       mode: 'qr_manual',
-      qrImage: config.wechatQrImage,
-      message: '请使用微信扫描下方收款码支付对应金额（建议备注订单号），付款完成后点击「我已完成微信付款」。',
+      qrImage: provider.qrImage,
+      message: `请使用${provider.shortName}扫描下方收款码支付对应金额，付款后点击下方按钮核查到账。`,
     };
   }
 
@@ -66,7 +76,7 @@ export function createPaymentIntent(order, providerId = config.payment.defaultPr
       tradeNo,
       ready: false,
       mode: provider.mode,
-      message: `${provider.name} 尚未配置商户密钥（${provider.id.toUpperCase()}_*）。请先选择「微信扫码支付」完成付款。`,
+      message: `${provider.name} 尚未配置商户密钥（${provider.id.toUpperCase()}_*）。请先选择「微信支付」或「支付宝」扫码付款。`,
     };
   }
 
@@ -78,6 +88,44 @@ export function createPaymentIntent(order, providerId = config.payment.defaultPr
     notifyUrl: `${config.siteUrl}/api/payments/notify/${provider.id}`,
     message: `已连接 ${provider.name} 支付网关。`,
   };
+}
+
+function timingSafeEqualsStr(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function verifyQrListenerRequest(payload, headers) {
+  const secret = config.qrListenerSecret;
+  if (!secret) {
+    return { ok: false, status: 503, reason: '尚未配置 QR_LISTENER_SECRET，暂无法自动验签收款通知' };
+  }
+
+  const headerSecret = headers['x-listener-secret'] || '';
+  if (headerSecret && timingSafeEqualsStr(headerSecret, secret)) {
+    return { ok: true };
+  }
+
+  if (payload && payload.sign) {
+    // Support HMAC-SHA256(amount|channel|timestamp|remark, secret)
+    const raw = `${payload.amount ?? ''}|${payload.channel ?? ''}|${payload.timestamp ?? ''}|${payload.remark ?? ''}`;
+    const expectedHmac = crypto.createHmac('sha256', secret).update(raw).digest('hex');
+    if (timingSafeEqualsStr(String(payload.sign).toLowerCase(), expectedHmac)) {
+      return { ok: true };
+    }
+    // Also support MD5(payId + param + type + price + key) style VMQ-compatible signatures if provided
+    if (payload.payId !== undefined && payload.type !== undefined && payload.price !== undefined) {
+      const vmqRaw = `${payload.payId}${payload.param || ''}${payload.type}${payload.price}${secret}`;
+      const expectedMd5 = crypto.createHash('md5').update(vmqRaw).digest('hex');
+      if (timingSafeEqualsStr(String(payload.sign).toLowerCase(), expectedMd5)) {
+        return { ok: true };
+      }
+    }
+  }
+
+  return { ok: false, status: 401, reason: '收款监听签名校验失败' };
 }
 
 export function verifyWebhookSignature(providerId, payload, headers) {

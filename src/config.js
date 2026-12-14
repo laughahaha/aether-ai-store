@@ -46,6 +46,8 @@ export const config = {
   adminPassword: process.env.ADMIN_PASSWORD || 'Admin@2026!',
   afterSalesQQ: process.env.AFTER_SALES_QQ || '1625823652',
   wechatQrImage: '/images/wechat-pay-qr.jpg',
+  alipayQrImage: '/images/alipay-qr.jpg',
+  qrListenerSecret: process.env.QR_LISTENER_SECRET || '',
   payment: {
     defaultProvider: process.env.PAYMENT_DEFAULT_PROVIDER || 'wechat_qr',
     enableMock: process.env.ENABLE_MOCK_PAYMENT === 'true',

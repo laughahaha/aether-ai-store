@@ -37,6 +37,8 @@ export async function handlePageRoute(req, res, url, db) {
         products: allProducts,
         providers: getCheckoutProviders(),
         wechatQrImage: config.wechatQrImage,
+        alipayQrImage: config.alipayQrImage,
+        qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
       content: renderHomePage({ categories, products: allProducts, initialQuery: query }),
     });
@@ -73,6 +75,8 @@ export async function handlePageRoute(req, res, url, db) {
         providers: getCheckoutProviders(),
         activeCategory: cat.slug,
         wechatQrImage: config.wechatQrImage,
+        alipayQrImage: config.alipayQrImage,
+        qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
       content: renderSeriesPage({
         category: cat,
@@ -113,6 +117,8 @@ export async function handlePageRoute(req, res, url, db) {
         providers: getCheckoutProviders(),
         activeCategory: product.category_slug,
         wechatQrImage: config.wechatQrImage,
+        alipayQrImage: config.alipayQrImage,
+        qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
       content: renderSeriesPage({
         category: cat,
@@ -146,6 +152,8 @@ export async function handlePageRoute(req, res, url, db) {
         products: allProducts,
         providers: getCheckoutProviders(),
         wechatQrImage: config.wechatQrImage,
+        alipayQrImage: config.alipayQrImage,
+        qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
       content: renderOrdersPage({ user, myOrders, initialOrderNo }),
     });
@@ -170,6 +178,8 @@ export async function handlePageRoute(req, res, url, db) {
         products: allProducts,
         providers: getCheckoutProviders(),
         wechatQrImage: config.wechatQrImage,
+        alipayQrImage: config.alipayQrImage,
+        qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
       content: renderAuthPage({ user, redirectTo }),
     });
@@ -209,6 +219,8 @@ export async function handlePageRoute(req, res, url, db) {
         products: allProducts,
         providers: getCheckoutProviders(),
         wechatQrImage: config.wechatQrImage,
+        alipayQrImage: config.alipayQrImage,
+        qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
       content: renderAdminPage({ user, stats, orders, products: allProducts, providers: PAYMENT_PROVIDERS }),
     });
