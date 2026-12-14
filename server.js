@@ -29,9 +29,10 @@ function tryServeStatic(res, pathname) {
 
   const ext = path.extname(fullPath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  const cacheControl = ext === '.js' || ext === '.css' ? 'no-cache, must-revalidate' : 'public, max-age=3600';
   res.writeHead(200, {
     'Content-Type': contentType,
-    'Cache-Control': 'public, max-age=3600',
+    'Cache-Control': cacheControl,
   });
   fs.createReadStream(fullPath).pipe(res);
   return true;

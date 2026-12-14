@@ -27,7 +27,6 @@
     toastContainer: document.getElementById('toastContainer'),
   };
 
-  const afterSalesQQ = boot.afterSalesQQ || '1625823652';
   const wechatQrImage = boot.wechatQrImage || '/images/wechat-pay-qr.jpg';
 
   let cart = loadCart();
@@ -291,16 +290,17 @@
     });
   }
 
-  function openAfterSalesModal(order) {
+  function openAfterSalesModal(order, qqNumber) {
     const modal = document.getElementById('afterSalesModal');
     const qqEl = document.getElementById('afterSalesQqNumber');
     const metaEl = document.getElementById('afterSalesOrderMeta');
     const copyQqBtn = document.getElementById('copyAfterSalesQqBtn');
     const copyOrderBtn = document.getElementById('copyAfterSalesOrderBtn');
     const goOrdersLink = document.getElementById('afterSalesGoOrdersLink');
+    const resolvedQq = qqNumber || order?.after_sales_qq || '';
 
-    if (qqEl) qqEl.textContent = afterSalesQQ;
-    if (copyQqBtn) copyQqBtn.dataset.qq = afterSalesQQ;
+    if (qqEl) qqEl.textContent = resolvedQq;
+    if (copyQqBtn) copyQqBtn.dataset.qq = resolvedQq;
     if (metaEl && order) {
       metaEl.innerHTML = `
         <div><span>订单号：</span><strong class="mono">${escapeHtml(order.order_no)}</strong></div>
@@ -318,12 +318,13 @@
   }
 
   function renderCheckoutReceipt(result) {
-    const { order, payment } = result;
+    const { order, payment, afterSales } = result;
     const isDelivered = order.status === 'delivered';
     const isVerifying = order.status === 'verifying';
     const isPaid = order.status === 'paid';
     const isPending = order.status === 'pending';
     const qrSrc = (payment && payment.qrImage) || wechatQrImage;
+    const qqCode = (afterSales && afterSales.qq) || order.after_sales_qq || '';
 
     const statusText = isDelivered
       ? '已完成发货'
@@ -373,9 +374,9 @@
         ${
           isVerifying
             ? `<div class="qq-inline-alert">
-                <strong>已提交付款确认！请添加售后 QQ：${escapeHtml(afterSalesQQ)}</strong>
+                <strong>已提交付款确认！请添加售后 QQ：${escapeHtml(qqCode)}</strong>
                 <p>请将订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code> 发送给售后 QQ，核实收款后立即为您发放卡密或完成直充。</p>
-                <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(afterSalesQQ)}">复制售后 QQ：${escapeHtml(afterSalesQQ)}</button>
+                <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(qqCode)}">复制售后 QQ：${escapeHtml(qqCode)}</button>
               </div>`
             : ''
         }
@@ -383,7 +384,7 @@
         ${
           isPaid
             ? `<div class="order-info-banner" style="margin-bottom:12px;">
-                收款已核实，正在加急处理您的订单。如有疑问请联系售后 QQ：${escapeHtml(afterSalesQQ)}。
+                收款已核实，正在加急处理您的订单。如有疑问请联系售后 QQ：${escapeHtml(qqCode)}。
               </div>`
             : ''
         }
@@ -422,9 +423,9 @@
             paymentRef,
           }),
         });
-        activeCheckoutResult = { order: payRes.order, payment };
+        activeCheckoutResult = { order: payRes.order, payment, afterSales: payRes.afterSales };
         renderCheckoutReceipt(activeCheckoutResult);
-        openAfterSalesModal(payRes.order);
+        openAfterSalesModal(payRes.order, payRes.afterSales?.qq);
       } catch (err) {
         showToast(err.message);
         if (btn) {
@@ -435,7 +436,7 @@
     });
 
     els.cartDrawerBody.querySelectorAll('.copy-qq-btn').forEach((btn) => {
-      btn.addEventListener('click', () => copyText(btn.dataset.qq || afterSalesQQ));
+      btn.addEventListener('click', () => copyText(btn.dataset.qq || ''));
     });
 
     document.getElementById('drawerCopyBtn')?.addEventListener('click', async () => {
@@ -893,7 +894,7 @@
                     <img src="${escapeHtml(wechatQrImage)}" alt="微信支付收款码" class="order-qr-thumb" />
                     <div class="order-qr-info">
                       <strong>请使用微信扫码支付 ${formatCny(o.total_cny)}</strong>
-                      <p>建议付款备注填写订单号 <code class="inline-code">${escapeHtml(o.order_no)}</code>，支付后点击右侧提交并添加售后 QQ：${escapeHtml(afterSalesQQ)}。</p>
+                      <p>建议付款备注填写订单号 <code class="inline-code">${escapeHtml(o.order_no)}</code>，完成支付后点击下方按钮即可获取售后发货联系方式。</p>
                       <div class="order-qr-form-row">
                         <input type="text" class="inline-pay-ref-input" placeholder="选填：付款微信昵称或转账备注" />
                         <button type="button" class="btn-primary btn-sm order-submit-pay-btn" data-order-no="${escapeHtml(o.order_no)}" data-contact-email="${escapeHtml(o.contact_email)}" data-lookup-pin="${escapeHtml(o.lookup_pin || '')}">我已完成微信付款</button>
@@ -907,9 +908,9 @@
                 ? `<div class="order-info-banner">
                     <div>
                       <strong>已提交付款信息（${escapeHtml(o.payment_trade_no || '微信扫码')}）</strong>
-                      <div class="cell-sub">请添加售后客服 <strong>QQ：${escapeHtml(afterSalesQQ)}</strong> 并发送订单号 <code class="inline-code">${escapeHtml(o.order_no)}</code> 核对发货。</div>
+                      <div class="cell-sub">请添加售后客服 <strong>QQ：${escapeHtml(o.after_sales_qq || '')}</strong> 并发送订单号 <code class="inline-code">${escapeHtml(o.order_no)}</code> 核对发货。</div>
                     </div>
-                    <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(afterSalesQQ)}">复制 QQ：${escapeHtml(afterSalesQQ)}</button>
+                    <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(o.after_sales_qq || '')}">复制 QQ：${escapeHtml(o.after_sales_qq || '')}</button>
                   </div>`
                 : ''
             }
@@ -941,7 +942,7 @@
       btn.addEventListener('click', () => copyText(btn.dataset.copyText || ''));
     });
     document.querySelectorAll('.copy-qq-btn').forEach((btn) => {
-      btn.addEventListener('click', () => copyText(btn.dataset.qq || afterSalesQQ));
+      btn.addEventListener('click', () => copyText(btn.dataset.qq || ''));
     });
     document.querySelectorAll('.order-submit-pay-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -957,8 +958,8 @@
               paymentRef,
             }),
           });
-          openAfterSalesModal(res.order);
-          showToast('付款确认已提交，请添加售后 QQ：' + afterSalesQQ);
+          openAfterSalesModal(res.order, res.afterSales?.qq);
+          showToast('付款确认已提交，请添加售后 QQ：' + (res.afterSales?.qq || ''));
         } catch (err) {
           showToast(err.message);
           btn.disabled = false;
@@ -976,7 +977,7 @@
     if (e.target === e.currentTarget) e.currentTarget.hidden = true;
   });
   document.getElementById('copyAfterSalesQqBtn')?.addEventListener('click', (e) => {
-    copyText(e.currentTarget.dataset.qq || afterSalesQQ);
+    copyText(e.currentTarget.dataset.qq || '');
   });
 
   // Admin Page Handlers

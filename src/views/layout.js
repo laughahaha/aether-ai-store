@@ -1,4 +1,4 @@
-import { config } from '../config.js';
+import { ASSET_VERSION, config } from '../config.js';
 import { escapeHtml, safeJsonForScript } from '../utils.js';
 
 export function getCategoryIconSvg(slug) {
@@ -40,7 +40,7 @@ export function renderLayout({
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   ${metaTags}
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=${escapeHtml(ASSET_VERSION)}" />
   ${jsonLd}
 </head>
 <body>
@@ -151,7 +151,7 @@ export function renderLayout({
         <h4>安全与售后保障</h4>
         <ul class="footer-badges">
           <li>官方微信经营收款码直付</li>
-          <li>售后客服 QQ：${escapeHtml(config.afterSalesQQ)}</li>
+          <li>付款后即时解锁专属售后通道</li>
           <li>独立订单号与安全码追踪</li>
           <li>已接入 Turso 云端永久存储</li>
         </ul>
@@ -218,8 +218,8 @@ export function renderLayout({
       </p>
       <div class="qq-highlight-box">
         <span class="qq-label">售后客服 QQ</span>
-        <strong class="qq-number mono" id="afterSalesQqNumber">${escapeHtml(config.afterSalesQQ)}</strong>
-        <button type="button" class="btn-primary btn-sm" id="copyAfterSalesQqBtn" data-qq="${escapeHtml(config.afterSalesQQ)}">一键复制 QQ 号</button>
+        <strong class="qq-number mono" id="afterSalesQqNumber"></strong>
+        <button type="button" class="btn-primary btn-sm" id="copyAfterSalesQqBtn" data-qq="">一键复制 QQ 号</button>
       </div>
       <div class="after-sales-order-meta" id="afterSalesOrderMeta"></div>
       <div class="after-sales-actions">
@@ -233,7 +233,7 @@ export function renderLayout({
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
   <script>window.__APP_BOOT__ = ${safeJsonForScript(initialState)};</script>
-  <script src="/app.js" defer></script>
+  <script src="/app.js?v=${escapeHtml(ASSET_VERSION)}" defer></script>
 </body>
 </html>`;
 }

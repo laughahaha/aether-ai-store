@@ -100,11 +100,13 @@ async function runTests() {
   const userCookie = extractCookie(regRes);
   assert.ok(userCookie.includes('aether_sid='), 'Expected session cookie');
 
-  // Verify WeChat Pay QR image & After-Sales QQ modal in SSR HTML
+  // Verify WeChat Pay QR image is served AND After-Sales QQ is NOT leaked before payment
   const qrImgRes = await fetch(`${baseUrl}/images/wechat-pay-qr.jpg`);
   assert.equal(qrImgRes.status, 200);
-  assert.ok(homeHtml.includes('afterSalesModal'), 'Missing after-sales QQ modal');
-  assert.ok(homeHtml.includes('1625823652'), 'Missing after-sales QQ number');
+  assert.ok(homeHtml.includes('afterSalesModal'), 'Missing after-sales QQ modal shell');
+  assert.ok(!homeHtml.includes('1625823652'), 'After-sales QQ must NOT be leaked before payment');
+  const appJsText = await (await fetch(`${baseUrl}/app.js`)).text();
+  assert.ok(!appJsText.includes('1625823652'), 'After-sales QQ must NOT be hardcoded in public app.js');
 
   // 3. Create real WeChat QR order (Muse 310亿Token, ￥18) & submit payment confirmation
   const productsRes = await fetch(`${baseUrl}/api/products`);
@@ -128,6 +130,7 @@ async function runTests() {
   assert.equal(order1Data.order.total_cny, 36);
   assert.equal(order1Data.order.status, 'pending');
   assert.equal(order1Data.payment.qrImage, '/images/wechat-pay-qr.jpg');
+  assert.ok(!JSON.stringify(order1Data).includes('1625823652'), 'Pending order response must NOT disclose QQ before payment');
 
   const submitPayRes = await fetch(`${baseUrl}/api/orders/${order1Data.order.order_no}/submit-payment`, {
     method: 'POST',

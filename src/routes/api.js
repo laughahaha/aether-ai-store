@@ -76,6 +76,14 @@ async function completeOrderPayment(db, order, tradeNo) {
   return getOrderWithItems(db, updated);
 }
 
+function attachAfterSalesIfPaid(order) {
+  if (!order) return null;
+  if (['verifying', 'paid', 'delivered'].includes(order.status)) {
+    return { ...order, after_sales_qq: config.afterSalesQQ };
+  }
+  return order;
+}
+
 export async function handleApiRoute(req, res, url, db) {
   const { pathname } = url;
   const method = req.method || 'GET';
@@ -349,7 +357,7 @@ export async function handleApiRoute(req, res, url, db) {
       const user = await requireAuth(db, req, res);
       if (!user) return;
       const rows = await db.all('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC, id DESC', [user.id]);
-      const orders = await Promise.all(rows.map((row) => getOrderWithItems(db, row)));
+      const orders = (await Promise.all(rows.map((row) => getOrderWithItems(db, row)))).map(attachAfterSalesIfPaid);
       return sendJson(res, 200, { ok: true, orders });
     }
 
@@ -370,7 +378,7 @@ export async function handleApiRoute(req, res, url, db) {
         return sendJson(res, 403, { ok: false, error: '下单邮箱或查询码与订单不匹配' });
       }
 
-      return sendJson(res, 200, { ok: true, order: await getOrderWithItems(db, order) });
+      return sendJson(res, 200, { ok: true, order: attachAfterSalesIfPaid(await getOrderWithItems(db, order)) });
     }
 
     const notifyMatch = pathname.match(/^\/api\/payments\/notify\/([a-z0-9_-]+)$/);

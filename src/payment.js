@@ -9,7 +9,7 @@ export const PAYMENT_PROVIDERS = [
     enabled: true,
     mode: 'qr_manual',
     qrImage: config.wechatQrImage,
-    description: '扫描「智算严选」微信经营收款码完成付款，提交后添加售后 QQ：1625823652 核账极速发货。',
+    description: '提交订单后将弹出「智算严选」微信经营收款码，扫码支付并确认后即可获取售后发货联系通道。',
   },
   {
     id: 'alipay',
@@ -56,8 +56,7 @@ export function createPaymentIntent(order, providerId = config.payment.defaultPr
       ready: true,
       mode: 'qr_manual',
       qrImage: config.wechatQrImage,
-      afterSalesQQ: config.afterSalesQQ,
-      message: '请使用微信扫描下方收款码支付对应金额（建议备注订单号），付款后点击「我已完成微信付款」。',
+      message: '请使用微信扫描下方收款码支付对应金额（建议备注订单号），付款完成后点击「我已完成微信付款」。',
     };
   }
 

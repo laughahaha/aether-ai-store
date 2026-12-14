@@ -41,7 +41,7 @@ export function renderOrderCardHtml(order) {
             <img src="${escapeHtml(config.wechatQrImage)}" alt="微信支付收款码" class="order-qr-thumb" />
             <div class="order-qr-info">
               <strong>请使用微信扫码支付 ${formatCny(order.total_cny)}</strong>
-              <p>建议付款备注填写订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>，支付完成后点击下方按钮并添加售后 QQ：${escapeHtml(config.afterSalesQQ)}。</p>
+              <p>建议付款备注填写订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>，完成支付后点击下方按钮即可获取售后发货联系方式。</p>
               <div class="order-qr-form-row">
                 <input type="text" class="inline-pay-ref-input" placeholder="选填：付款微信昵称或转账备注" />
                 <button type="button" class="btn-primary btn-sm order-submit-pay-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}" data-lookup-pin="${escapeHtml(order.lookup_pin || '')}">我已完成微信付款</button>

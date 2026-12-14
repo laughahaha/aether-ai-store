@@ -36,7 +36,6 @@ export async function handlePageRoute(req, res, url, db) {
       bootData: {
         products: allProducts,
         providers: getCheckoutProviders(),
-        afterSalesQQ: config.afterSalesQQ,
         wechatQrImage: config.wechatQrImage,
       },
       content: renderHomePage({ categories, products: allProducts, initialQuery: query }),
@@ -73,7 +72,6 @@ export async function handlePageRoute(req, res, url, db) {
         products: allProducts,
         providers: getCheckoutProviders(),
         activeCategory: cat.slug,
-        afterSalesQQ: config.afterSalesQQ,
         wechatQrImage: config.wechatQrImage,
       },
       content: renderSeriesPage({
@@ -114,7 +112,6 @@ export async function handlePageRoute(req, res, url, db) {
         products: allProducts,
         providers: getCheckoutProviders(),
         activeCategory: product.category_slug,
-        afterSalesQQ: config.afterSalesQQ,
         wechatQrImage: config.wechatQrImage,
       },
       content: renderSeriesPage({
@@ -148,7 +145,6 @@ export async function handlePageRoute(req, res, url, db) {
       bootData: {
         products: allProducts,
         providers: getCheckoutProviders(),
-        afterSalesQQ: config.afterSalesQQ,
         wechatQrImage: config.wechatQrImage,
       },
       content: renderOrdersPage({ user, myOrders, initialOrderNo }),
@@ -173,7 +169,6 @@ export async function handlePageRoute(req, res, url, db) {
       bootData: {
         products: allProducts,
         providers: getCheckoutProviders(),
-        afterSalesQQ: config.afterSalesQQ,
         wechatQrImage: config.wechatQrImage,
       },
       content: renderAuthPage({ user, redirectTo }),
@@ -213,7 +208,6 @@ export async function handlePageRoute(req, res, url, db) {
       bootData: {
         products: allProducts,
         providers: getCheckoutProviders(),
-        afterSalesQQ: config.afterSalesQQ,
         wechatQrImage: config.wechatQrImage,
       },
       content: renderAdminPage({ user, stats, orders, products: allProducts, providers: PAYMENT_PROVIDERS }),

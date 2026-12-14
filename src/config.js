@@ -30,6 +30,8 @@ loadEnvFile();
 
 const fallbackSecret = crypto.createHash('sha256').update(`aether-dev-${ROOT_DIR}`).digest('hex');
 
+export const ASSET_VERSION = Date.now().toString(36);
+
 export const config = {
   port: Number.parseInt(process.env.PORT || '3000', 10),
   host: process.env.HOST || '0.0.0.0',
