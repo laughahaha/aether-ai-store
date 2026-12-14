@@ -56,15 +56,18 @@ function getSeriesCoverArt(cat) {
 }
 
 export function renderSeriesCard(category, categoryProducts) {
-  const prices = categoryProducts.map((p) => p.price_cny);
+  const inStockProducts = categoryProducts.filter((p) => Number(p.stock) > 0);
+  const priceSource = inStockProducts.length ? inStockProducts : categoryProducts;
+  const prices = priceSource.map((p) => p.price_cny);
   const minPrice = prices.length ? Math.min(...prices) : 0;
-  const cheapest = categoryProducts.find((p) => p.price_cny === minPrice) || categoryProducts[0];
+  const cheapest = priceSource.find((p) => p.price_cny === minPrice) || priceSource[0];
   const origPrice = cheapest ? cheapest.original_price_cny : 0;
   const totalStock = categoryProducts.reduce((sum, p) => sum + Number(p.stock || 0), 0);
+  const allSoldOut = inStockProducts.length === 0;
   const hasDirect = categoryProducts.some((p) => p.delivery_type === 'direct_recharge');
   const hasAuto = categoryProducts.some((p) => p.delivery_type === 'auto_card');
   const modeLabel = hasDirect && hasAuto ? '直充 / 现货' : hasDirect ? '官方直充' : '自动发卡';
-  const statusLabel = hasDirect ? '实时受理' : `现货 ${totalStock}`;
+  const statusLabel = allSoldOut ? '已售罄' : hasDirect ? '实时受理' : `现货 ${totalStock}`;
   const discountRate =
     origPrice > minPrice ? ((minPrice / origPrice) * 10).toFixed(1).replace(/\.0$/, '') : '';
   const isSingle = categoryProducts.length === 1;
@@ -81,14 +84,17 @@ export function renderSeriesCard(category, categoryProducts) {
 
       <div class="series-tags-row">
         <span class="delivery-tag ${hasDirect ? 'tag-direct' : 'tag-auto'}">${modeLabel}</span>
-        <span class="status-pill-inline"><span class="dot-emerald"></span>${statusLabel}</span>
+        <span class="${allSoldOut ? 'status-pill-soldout' : 'status-pill-inline'}"><span class="${allSoldOut ? 'dot-rose' : 'dot-emerald'}"></span>${statusLabel}</span>
         <span class="spec-count-meta">${categoryProducts.length} 规格</span>
       </div>
 
       <div class="series-preview-pills">
         ${categoryProducts
-          .slice(0, 4)
-          .map((p) => `<span class="preview-chip">${escapeHtml(p.short_spec_label || p.title)}</span>`)
+          .slice(0, 5)
+          .map((p) => {
+            const soldOut = Number(p.stock) <= 0;
+            return `<span class="preview-chip ${soldOut ? 'is-soldout' : ''}">${escapeHtml(p.short_spec_label || p.title)}${soldOut ? ' · 售罄' : ''}</span>`;
+          })
           .join('')}
       </div>
 
@@ -107,6 +113,7 @@ export function renderSeriesCard(category, categoryProducts) {
 
 export function renderProductCard(product) {
   const isDirect = product.delivery_type === 'direct_recharge';
+  const isSoldOut = Number(product.stock) <= 0;
   const deliveryLabel = isDirect ? '官方直充 / 邀组' : '自动发卡 · 秒到';
   const deliveryClass = isDirect ? 'tag-direct' : 'tag-auto';
   const discount =
@@ -115,13 +122,13 @@ export function renderProductCard(product) {
       : 0;
 
   return `
-  <article class="product-card glass-card" style="--card-accent:${escapeHtml(product.category_accent || '#60a5fa')}">
+  <article class="product-card glass-card ${isSoldOut ? 'is-soldout' : ''}" style="--card-accent:${escapeHtml(product.category_accent || '#60a5fa')}">
     <div class="product-card-top">
       <div class="product-brand-chip">
         <span class="chip-icon">${getCategoryIconSvg(product.category_slug)}</span>
         <span>${escapeHtml(product.category_name)}系列</span>
       </div>
-      ${product.badge ? `<span class="product-badge">${escapeHtml(product.badge)}</span>` : ''}
+      ${isSoldOut ? '<span class="soldout-pill">售罄</span>' : product.badge ? `<span class="product-badge">${escapeHtml(product.badge)}</span>` : ''}
     </div>
 
     <div class="product-card-body">
@@ -130,7 +137,7 @@ export function renderProductCard(product) {
         ${discount > 0 ? `<span class="discount-pill">省 ${discount}%</span>` : ''}
       </div>
       <h3 class="product-title">
-        <a href="/item/${escapeHtml(product.category_slug)}?sku=${escapeHtml(product.slug)}">${escapeHtml(product.title)}</a>
+        <a href="/item/${escapeHtml(product.category_slug)}?sku=${escapeHtml(product.slug)}">${escapeHtml(product.title)}${isSoldOut ? '（售罄）' : ''}</a>
       </h3>
       <p class="product-summary">${escapeHtml(product.summary)}</p>
       <ul class="product-features">
@@ -144,11 +151,15 @@ export function renderProductCard(product) {
           <span class="price-current">${formatCny(product.price_cny)}</span>
           ${product.original_price_cny > product.price_cny ? `<span class="price-original">${formatCny(product.original_price_cny)}</span>` : ''}
         </div>
-        <span class="stock-meta">库存 ${product.stock} · 已售 ${product.sold_count}+</span>
+        <span class="stock-meta">${isSoldOut ? '已售罄' : `库存 ${product.stock} · 已售 ${product.sold_count}+`}</span>
       </div>
       <div class="card-actions">
         <a href="/item/${escapeHtml(product.category_slug)}?sku=${escapeHtml(product.slug)}" class="btn-ghost btn-sm">详情</a>
-        <button type="button" class="btn-primary btn-sm buy-now-btn" data-product-id="${product.id}">购买</button>
+        ${
+          isSoldOut
+            ? '<button type="button" class="btn-primary btn-sm" disabled>已售罄</button>'
+            : `<button type="button" class="btn-primary btn-sm buy-now-btn" data-product-id="${product.id}">购买</button>`
+        }
       </div>
     </div>
   </article>`;

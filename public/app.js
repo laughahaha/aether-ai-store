@@ -72,6 +72,10 @@
     const pid = Number(productId);
     const product = productMap.get(pid);
     if (!product) return;
+    if (Number(product.stock) <= 0) {
+      showToast(`「${product.title}」已售罄，暂不可下单`);
+      return;
+    }
     activeOrderDraft = { productId: pid, quantity: Math.max(1, Math.min(50, qty)) };
     activeCheckoutResult = null;
     openCheckoutDrawer();
@@ -623,17 +627,18 @@
       homeSearchResultsGrid.innerHTML = matches
         .map((p) => {
           const isDirect = p.delivery_type === 'direct_recharge';
+          const isSoldOut = Number(p.stock) <= 0;
           return `
-          <article class="product-card glass-card" style="--card-accent:${escapeHtml(p.category_accent || '#60a5fa')}">
+          <article class="product-card glass-card ${isSoldOut ? 'is-soldout' : ''}" style="--card-accent:${escapeHtml(p.category_accent || '#60a5fa')}">
             <div class="product-card-top">
               <div class="product-brand-chip"><span>${escapeHtml(p.category_name)}系列</span></div>
-              ${p.badge ? `<span class="product-badge">${escapeHtml(p.badge)}</span>` : ''}
+              ${isSoldOut ? '<span class="soldout-pill">售罄</span>' : p.badge ? `<span class="product-badge">${escapeHtml(p.badge)}</span>` : ''}
             </div>
             <div class="product-card-body">
               <div class="delivery-row">
                 <span class="delivery-tag ${isDirect ? 'tag-direct' : 'tag-auto'}">${isDirect ? '官方直充 / 邀组' : '自动发卡 · 秒到'}</span>
               </div>
-              <h3 class="product-title"><a href="/item/${escapeHtml(p.category_slug)}?sku=${escapeHtml(p.slug)}">${escapeHtml(p.title)}</a></h3>
+              <h3 class="product-title"><a href="/item/${escapeHtml(p.category_slug)}?sku=${escapeHtml(p.slug)}">${escapeHtml(p.title)}${isSoldOut ? '（售罄）' : ''}</a></h3>
               <p class="product-summary">${escapeHtml(p.summary)}</p>
             </div>
             <div class="product-card-footer">
@@ -642,11 +647,15 @@
                   <span class="price-current">${formatCny(p.price_cny)}</span>
                   ${p.original_price_cny > p.price_cny ? `<span class="price-original">${formatCny(p.original_price_cny)}</span>` : ''}
                 </div>
-                <span class="stock-meta">${isDirect ? '实时受理' : `现货 ${p.stock}`}</span>
+                <span class="stock-meta">${isSoldOut ? '已售罄' : isDirect ? '实时受理' : `现货 ${p.stock}`}</span>
               </div>
               <div class="card-actions">
                 <a href="/item/${escapeHtml(p.category_slug)}?sku=${escapeHtml(p.slug)}" class="btn-ghost btn-sm">规格详情</a>
-                <button type="button" class="btn-primary btn-sm buy-now-btn" data-product-id="${p.id}">立即购买</button>
+                ${
+                  isSoldOut
+                    ? '<button type="button" class="btn-primary btn-sm" disabled>已售罄</button>'
+                    : `<button type="button" class="btn-primary btn-sm buy-now-btn" data-product-id="${p.id}">立即购买</button>`
+                }
               </div>
             </div>
           </article>`;
@@ -709,6 +718,7 @@
     function renderWorkspaceProduct(p) {
       selectedProduct = p;
       const isDirect = p.delivery_type === 'direct_recharge';
+      const isSoldOut = Number(p.stock) <= 0;
       const eta = p.eta_text || '付款后自动发货';
       const discount =
         p.original_price_cny > p.price_cny
@@ -725,7 +735,7 @@
         wsEls.badgePill.textContent = p.badge || '';
         wsEls.badgePill.hidden = !p.badge;
       }
-      if (wsEls.title) wsEls.title.textContent = p.title;
+      if (wsEls.title) wsEls.title.textContent = `${p.title}${isSoldOut ? '（售罄）' : ''}`;
       if (wsEls.summary) wsEls.summary.textContent = p.summary;
       if (wsEls.featurePills) {
         wsEls.featurePills.innerHTML = (p.features || [])
@@ -734,7 +744,10 @@
       }
       if (wsEls.metaDelivery) wsEls.metaDelivery.textContent = isDirect ? '账号直充 / 邀组' : '自动发卡';
       if (wsEls.metaEta) wsEls.metaEta.textContent = eta;
-      if (wsEls.metaStatus) wsEls.metaStatus.textContent = isDirect ? '正常接单' : `现货 ${p.stock} 份`;
+      if (wsEls.metaStatus) {
+        wsEls.metaStatus.textContent = isSoldOut ? '售罄' : isDirect ? '正常接单' : `现货 ${p.stock} 份`;
+        wsEls.metaStatus.className = isSoldOut ? 'status-text-rose' : 'status-text-emerald';
+      }
 
       if (wsEls.editorialBody) {
         const sections =
@@ -762,9 +775,18 @@
         wsEls.priceOriginal.hidden = !(p.original_price_cny > p.price_cny);
       }
       if (wsEls.stockBadge) {
-        wsEls.stockBadge.innerHTML = `<span class="dot-emerald"></span>${isDirect ? '实时受理中' : `现货 ${p.stock} 件`}`;
+        wsEls.stockBadge.className = isSoldOut ? 'status-pill-soldout' : 'status-pill-inline';
+        wsEls.stockBadge.innerHTML = `<span class="${isSoldOut ? 'dot-rose' : 'dot-emerald'}"></span>${isSoldOut ? '售罄' : isDirect ? '实时受理中' : `现货 ${p.stock} 件`}`;
       }
       if (wsEls.sidebarEta) wsEls.sidebarEta.textContent = eta;
+
+      if (wsEls.qtyInput) wsEls.qtyInput.disabled = isSoldOut;
+      if (wsEls.qtyMinus) wsEls.qtyMinus.disabled = isSoldOut;
+      if (wsEls.qtyPlus) wsEls.qtyPlus.disabled = isSoldOut;
+      if (wsEls.buyNowBtn) {
+        wsEls.buyNowBtn.disabled = isSoldOut;
+        wsEls.buyNowBtn.textContent = isSoldOut ? '已售罄 · 暂不可下单' : '立即购买';
+      }
 
       wsEls.specOptionList?.querySelectorAll('[data-spec-product-id]').forEach((card) => {
         const isCurrent = Number(card.dataset.specProductId) === Number(p.id);
@@ -1074,6 +1096,21 @@
           fulfillAlert.textContent = err.message;
           fulfillAlert.hidden = false;
         }
+      }
+    });
+
+    document.getElementById('adminSyncXihuBtn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '正在核对 XIHU 库存...';
+      try {
+        const res = await apiRequest('/api/admin/sync-xihu', { method: 'POST', body: JSON.stringify({}) });
+        showToast(`核对完成：已检 ${res.summary.checkedCount} 个，变更 ${res.summary.updatedCount} 个`);
+        setTimeout(() => window.location.reload(), 600);
+      } catch (err) {
+        showToast(err.message);
+        btn.disabled = false;
+        btn.textContent = '立即核对 XIHU 库存';
       }
     });
 

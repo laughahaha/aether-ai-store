@@ -52,7 +52,7 @@ const INITIAL_PRODUCTS = [
     eta_text: '15~30 分钟',
     price_cny: 30,
     original_price_cny: 399,
-    stock: 120,
+    stock: 0,
     sold_count: 842,
     summary:
       '为个人 Google 账号开通 Google AI Pro（3 个月），包含 Gemini Advanced 与 Google One 会员权益。非学生认证。Antigravity 与 Gemini 模型的使用权限以账号自身状态为准。',
@@ -311,7 +311,7 @@ const INITIAL_PRODUCTS = [
     eta_text: '通常 5~15 分钟完成',
     price_cny: 90,
     original_price_cny: 140,
-    stock: 74,
+    stock: 0,
     sold_count: 935,
     summary: 'Plus 成品账号，有效期 1 个月。',
     features: ['ChatGPT Plus', '成品账号', '1 个月'],
@@ -695,6 +695,12 @@ async function initSchema(db) {
       FOREIGN KEY (product_id) REFERENCES products(id)
     );
 
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_orders_order_no ON orders(order_no);
     CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders(user_id);
     CREATE INDEX IF NOT EXISTS idx_orders_contact_email ON orders(contact_email);
@@ -780,6 +786,15 @@ async function seedDatabase(db) {
         p.slug,
       ]);
     }
+  }
+
+  const soldOutMigration = await db.get("SELECT value FROM app_settings WHERE key = 'migration_sold_out_20261214'");
+  if (!soldOutMigration) {
+    await db.run("UPDATE products SET stock = 0 WHERE slug IN ('gemini-pro-3m-promo', 'gpt-plus-1m-account')");
+    await db.run(
+      `INSERT INTO app_settings (key, value) VALUES ('migration_sold_out_20261214', '1')
+       ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = datetime('now')`
+    );
   }
 
   for (const adminAddr of config.adminEmails) {

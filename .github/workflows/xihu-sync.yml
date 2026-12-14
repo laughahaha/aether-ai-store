@@ -1,0 +1,34 @@
+name: Sync XIHU Stock (00:00 & 12:00 Asia/Shanghai)
+
+on:
+  schedule:
+    # UTC 16:00 = 00:00 Asia/Shanghai | UTC 04:00 = 12:00 Asia/Shanghai
+    - cron: '0 4,16 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync-xihu:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Run XIHU stock check against Turso DB (if configured)
+        if: ${{ secrets.TURSO_DATABASE_URL != '' && secrets.TURSO_AUTH_TOKEN != '' }}
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: node scripts/sync-xihu.js
+
+      - name: Trigger live Render sync endpoint (if STORE_SYNC_URL configured)
+        if: ${{ secrets.STORE_SYNC_URL != '' }}
+        env:
+          STORE_SYNC_URL: ${{ secrets.STORE_SYNC_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsS -X POST "$STORE_SYNC_URL" -H "x-cron-secret: $CRON_SECRET"

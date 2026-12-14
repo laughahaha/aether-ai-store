@@ -10,6 +10,7 @@ import { renderHomePage } from '../views/home.js';
 import { renderLayout } from '../views/layout.js';
 import { renderOrdersPage } from '../views/orders.js';
 import { renderSeriesPage } from '../views/series.js';
+import { getXihuSyncStatus } from '../xihu-sync.js';
 
 export async function handlePageRoute(req, res, url, db) {
   const { pathname } = url;
@@ -56,7 +57,9 @@ export async function handlePageRoute(req, res, url, db) {
     const seriesProducts = allProducts.filter((p) => p.category_slug === catSlug);
     const requestedSku = url.searchParams.get('sku');
     const selectedProduct =
-      (requestedSku && seriesProducts.find((p) => p.slug === requestedSku)) || seriesProducts[0];
+      (requestedSku && seriesProducts.find((p) => p.slug === requestedSku)) ||
+      seriesProducts.find((p) => Number(p.stock) > 0) ||
+      seriesProducts[0];
 
     const metaTags = buildMetaTags({
       title: `${cat.name}系列 - ${selectedProduct ? selectedProduct.title : '在线选购'}`,
@@ -204,6 +207,7 @@ export async function handlePageRoute(req, res, url, db) {
       const orderRows = await db.all('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100');
       orders = await Promise.all(orderRows.map((o) => getOrderWithItems(db, o)));
     }
+    const syncStatus = user && user.role === 'admin' ? await getXihuSyncStatus(db) : null;
     const metaTags = buildMetaTags({
       title: '商家管理后台',
       description: '订单发货、库存管理与支付通道配置后台。',
@@ -222,7 +226,7 @@ export async function handlePageRoute(req, res, url, db) {
         alipayQrImage: config.alipayQrImage,
         qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
-      content: renderAdminPage({ user, stats, orders, products: allProducts, providers: PAYMENT_PROVIDERS }),
+      content: renderAdminPage({ user, stats, orders, products: allProducts, providers: PAYMENT_PROVIDERS, syncStatus }),
     });
     return sendHtml(res, 200, html);
   }

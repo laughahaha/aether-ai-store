@@ -18,6 +18,7 @@ import {
   verifyQrListenerRequest,
   verifyWebhookSignature,
 } from '../payment.js';
+import { getCurrentShanghaiSlot, getXihuSyncStatus, syncXihuInventory } from '../xihu-sync.js';
 import { generateOrderNo, isValidEmail, readJsonBody, sendJson } from '../utils.js';
 
 async function requireAuth(db, req, res) {
@@ -258,6 +259,9 @@ export async function handleApiRoute(req, res, url, db) {
           const product = await tx.get('SELECT * FROM products WHERE id = ? AND is_active = 1', [reqItem.productId]);
           if (!product) {
             throw Object.assign(new Error('所选商品不存在或已下架'), { status: 404 });
+          }
+          if (Number(product.stock) <= 0) {
+            throw Object.assign(new Error(`「${product.title}」已售罄，暂不可下单`), { status: 409 });
           }
           if (product.stock < reqItem.quantity) {
             throw Object.assign(new Error(`「${product.title}」库存不足（当前余 ${product.stock}）`), { status: 409 });
@@ -554,13 +558,35 @@ export async function handleApiRoute(req, res, url, db) {
       const orderRows = await db.all('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100');
       const orders = await Promise.all(orderRows.map((row) => getOrderWithItems(db, row)));
       const products = await listProducts(db, { includeInactive: true });
+      const syncStatus = await getXihuSyncStatus(db);
       return sendJson(res, 200, {
         ok: true,
         stats,
         orders,
         products,
         providers: PAYMENT_PROVIDERS,
+        syncStatus,
       });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/sync-xihu') {
+      const admin = await requireAdmin(db, req, res);
+      if (!admin) return;
+      const { slotKey } = getCurrentShanghaiSlot();
+      const summary = await syncXihuInventory(db, { slot: slotKey });
+      return sendJson(res, 200, { ok: true, summary });
+    }
+
+    if ((method === 'POST' || method === 'GET') && pathname === '/api/cron/sync-xihu') {
+      if (config.cronSecret) {
+        const provided = req.headers['x-cron-secret'] || url.searchParams.get('secret') || '';
+        if (provided !== config.cronSecret) {
+          return sendJson(res, 401, { ok: false, error: 'Unauthorized cron trigger' });
+        }
+      }
+      const { slotKey } = getCurrentShanghaiSlot();
+      const summary = await syncXihuInventory(db, { slot: slotKey });
+      return sendJson(res, 200, { ok: true, summary });
     }
 
     const confirmPaidMatch = pathname.match(/^\/api\/admin\/orders\/([A-Za-z0-9_-]+)\/confirm-paid$/);

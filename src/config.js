@@ -58,6 +58,8 @@ export const config = {
   wechatQrImage: `/images/wechat-pay-qr.jpg?v=${ASSET_VERSION}`,
   alipayQrImage: `/images/alipay-qr.jpg?v=${ASSET_VERSION}`,
   qrListenerSecret: process.env.QR_LISTENER_SECRET || '',
+  cronSecret: process.env.CRON_SECRET || '',
+  xihuSyncEnabled: process.env.XIHU_SYNC_ENABLED !== 'false',
   payment: {
     defaultProvider: process.env.PAYMENT_DEFAULT_PROVIDER || 'wechat_qr',
     enableMock: process.env.ENABLE_MOCK_PAYMENT === 'true',

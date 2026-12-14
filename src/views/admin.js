@@ -1,7 +1,7 @@
 import { config } from '../config.js';
 import { escapeHtml, formatCny, formatDateTime, getStatusMeta } from '../utils.js';
 
-export function renderAdminPage({ user, stats, orders, products, providers }) {
+export function renderAdminPage({ user, stats, orders, products, providers, syncStatus = null }) {
   if (!user || user.role !== 'admin') {
     return `
     <section class="admin-section">
@@ -165,6 +165,26 @@ export function renderAdminPage({ user, stats, orders, products, providers }) {
                 .join('')}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <div class="admin-panel glass-card">
+        <div class="admin-panel-head">
+          <div>
+            <h2>XIHU 每日 00:00 / 12:00 自动库存核对</h2>
+            <span class="cell-sub">自动抓取 https://xihu.chat/ 实时库存，缺货商品自动标注「售罄」并拦截下单</span>
+          </div>
+          <button type="button" class="btn-primary btn-sm" id="adminSyncXihuBtn">立即核对 XIHU 库存</button>
+        </div>
+        <div class="order-info-banner" style="margin-top:0;">
+          <div>
+            ${
+              syncStatus
+                ? `<strong>上次核对时段：${escapeHtml(syncStatus.slot || '-')}（${escapeHtml(formatDateTime(syncStatus.lastRunAt))}）</strong>
+                   <div class="cell-sub">核查规格：${syncStatus.checkedCount || 0} 个 · 本次变更：${syncStatus.updatedCount || 0} 个 · 当前售罄 SKU：${escapeHtml((syncStatus.soldOutSlugs || []).join('、') || '无')}</div>`
+                : '<strong>尚未执行过自动核对（将在 00:00 / 12:00 北京时间自动运行，或点击右侧按钮立即核对）</strong>'
+            }
+          </div>
         </div>
       </div>
 

@@ -6,6 +6,7 @@ import { getDb, listCategories, listProducts } from './src/db.js';
 import { handleApiRoute } from './src/routes/api.js';
 import { handlePageRoute } from './src/routes/pages.js';
 import { generateRobotsTxt, generateSitemapXml } from './src/seo.js';
+import { startXihuSyncScheduler } from './src/xihu-sync.js';
 
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 
@@ -39,6 +40,7 @@ function tryServeStatic(res, pathname) {
 }
 
 const db = await getDb();
+const stopSyncScheduler = startXihuSyncScheduler(db);
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -84,6 +86,7 @@ server.listen(config.port, config.host, () => {
 });
 
 function shutdown() {
+  stopSyncScheduler?.();
   server.close(() => {
     try {
       db.close();

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createDbAdapter } from '../src/db-adapter.js';
+import { getCurrentShanghaiSlot, parseXihuPageProducts, syncXihuInventory } from '../src/xihu-sync.js';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-store-test-'));
 const dbPath = path.join(tempDir, 'test.db');
@@ -23,6 +24,7 @@ const serverProc = spawn('node', ['server.js'], {
     ADMIN_EMAIL: 'admin@test.local',
     ADMIN_PASSWORD: 'TestAdminPassword123',
     QR_LISTENER_SECRET: 'test-listener-secret-2026',
+    XIHU_SYNC_ENABLED: 'false',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -133,6 +135,35 @@ async function runTests() {
   const xAccount = products.find((p) => p.slug === 'x-account');
   assert.equal(ultra5x.price_cny, 191);
   assert.equal(xAccount.price_cny, 9);
+
+  // Verify Gemini 活动号 and GPT Plus 成品号 are marked sold out and cannot be ordered
+  const geminiPromo = products.find((p) => p.slug === 'gemini-pro-3m-promo');
+  const gptPlusAcc = products.find((p) => p.slug === 'gpt-plus-1m-account');
+  assert.equal(geminiPromo.stock, 0);
+  assert.equal(gptPlusAcc.stock, 0);
+  const geminiSoldPage = await (await fetch(`${baseUrl}/item/gemini?sku=gemini-pro-3m-promo`)).text();
+  assert.ok(geminiSoldPage.includes('售罄'));
+  assert.ok(geminiSoldPage.includes('已售罄 · 暂不可下单'));
+  const soldOutOrderRes = await fetch(`${baseUrl}/api/orders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+    body: JSON.stringify({
+      items: [{ productId: geminiPromo.id, quantity: 1 }],
+      contactEmail: 'buyer@test.local',
+      paymentProvider: 'wechat_qr',
+    }),
+  });
+  assert.equal(soldOutOrderRes.status, 409);
+  const soldOutOrderRes2 = await fetch(`${baseUrl}/api/orders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+    body: JSON.stringify({
+      items: [{ productId: gptPlusAcc.id, quantity: 1 }],
+      contactEmail: 'buyer@test.local',
+      paymentProvider: 'wechat_qr',
+    }),
+  });
+  assert.equal(soldOutOrderRes2.status, 409);
 
   const order1Res = await fetch(`${baseUrl}/api/orders`, {
     method: 'POST',
@@ -397,6 +428,37 @@ async function runTests() {
     mockTursoServer.close();
     memDb.close();
   }
+
+  // 10. Verify XIHU parser, Shanghai 00:00/12:00 slot calculator, and auto-sync sold-out marking
+  assert.equal(getCurrentShanghaiSlot(new Date('2026-12-14T16:00:00Z')).slotKey, '2026-12-15-00');
+  assert.equal(getCurrentShanghaiSlot(new Date('2026-12-14T04:00:00Z')).slotKey, '2026-12-14-12');
+  const mockXihuPayload = JSON.stringify({
+    group: { id: 1, slug: 'muse', name: 'Muse系列' },
+    products: [
+      { code: 'sku-aabe9c45', name: 'Muse 成品号', deliveryMode: 'instant_inventory', availableStock: 0, manualSoldOut: false },
+      { code: 'sku-6132bd44', name: 'Muse 成品号', deliveryMode: 'instant_inventory', availableStock: 3, manualSoldOut: true },
+    ],
+    initialProductId: null,
+  });
+  const escaped = JSON.stringify(mockXihuPayload);
+  const mockHtml = `<script>self.__next_f.push([1,${escaped}])</script>`;
+  const parsedXihu = parseXihuPageProducts(mockHtml);
+  assert.equal(parsedXihu.length, 2);
+  assert.equal(parsedXihu[0].isSoldOut, true);
+  assert.equal(parsedXihu[1].isSoldOut, true);
+
+  const syncAdapter = createDbAdapter({ dbPath: path.join(tempDir, 'sync-test.db') });
+  await syncAdapter.exec('CREATE TABLE products (id INTEGER PRIMARY KEY, slug TEXT UNIQUE, title TEXT, stock INTEGER);');
+  await syncAdapter.exec('CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);');
+  await syncAdapter.run("INSERT INTO products (id, slug, title, stock) VALUES (1, 'muse-token-1b', '10亿Token', 99)");
+  const syncRes = await syncXihuInventory(syncAdapter, {
+    slot: '2026-12-14-12',
+    fetchText: async (u) => (u.endsWith('/item/muse') ? mockHtml : ''),
+  });
+  assert.equal(syncRes.updatedCount, 1);
+  const syncedProd = await syncAdapter.get("SELECT stock FROM products WHERE slug = 'muse-token-1b'");
+  assert.equal(syncedProd.stock, 0);
+  syncAdapter.close();
 }
 
 try {
