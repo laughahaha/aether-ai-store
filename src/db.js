@@ -1,7 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { config } from './config.js';
+import { createDbAdapter } from './db-adapter.js';
 import { hashPassword } from './auth.js';
 
 const INITIAL_CATEGORIES = [
@@ -527,39 +525,45 @@ const INITIAL_PRODUCTS = [
 ];
 
 let dbInstance = null;
+let dbInitPromise = null;
 
-export function getDb() {
+export async function getDb() {
   if (dbInstance) return dbInstance;
+  if (dbInitPromise) return dbInitPromise;
 
-  fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
-  const db = new DatabaseSync(config.dbPath);
-  db.exec('PRAGMA journal_mode = WAL;');
-  db.exec('PRAGMA foreign_keys = ON;');
+  dbInitPromise = (async () => {
+    const db = createDbAdapter({
+      dbPath: config.dbPath,
+      tursoUrl: config.tursoUrl,
+      tursoToken: config.tursoToken,
+    });
+    await initSchema(db);
+    await seedDatabase(db);
+    dbInstance = db;
+    return db;
+  })();
 
-  initSchema(db);
-  seedDatabase(db);
-  dbInstance = db;
-  return db;
+  return dbInitPromise;
 }
 
-function ensureProductColumns(db) {
-  const cols = new Set(db.prepare('PRAGMA table_info(products)').all().map((c) => c.name));
+async function ensureProductColumns(db) {
+  const cols = new Set((await db.all('PRAGMA table_info(products)')).map((c) => c.name));
   if (!cols.has('short_spec_label')) {
-    db.exec("ALTER TABLE products ADD COLUMN short_spec_label TEXT NOT NULL DEFAULT ''");
+    await db.exec("ALTER TABLE products ADD COLUMN short_spec_label TEXT NOT NULL DEFAULT ''");
   }
   if (!cols.has('eta_text')) {
-    db.exec("ALTER TABLE products ADD COLUMN eta_text TEXT NOT NULL DEFAULT '付款后自动发货'");
+    await db.exec("ALTER TABLE products ADD COLUMN eta_text TEXT NOT NULL DEFAULT '付款后自动发货'");
   }
   if (!cols.has('detail_sections_json')) {
-    db.exec("ALTER TABLE products ADD COLUMN detail_sections_json TEXT NOT NULL DEFAULT '[]'");
+    await db.exec("ALTER TABLE products ADD COLUMN detail_sections_json TEXT NOT NULL DEFAULT '[]'");
   }
   if (!cols.has('purchase_note')) {
-    db.exec("ALTER TABLE products ADD COLUMN purchase_note TEXT NOT NULL DEFAULT ''");
+    await db.exec("ALTER TABLE products ADD COLUMN purchase_note TEXT NOT NULL DEFAULT ''");
   }
 }
 
-function initSchema(db) {
-  db.exec(`
+async function initSchema(db) {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL,
@@ -648,11 +652,11 @@ function initSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_orders_contact_email ON orders(contact_email);
     CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_slug);
   `);
-  ensureProductColumns(db);
+  await ensureProductColumns(db);
 }
 
-function seedDatabase(db) {
-  const upsertCategory = db.prepare(`
+async function seedDatabase(db) {
+  const upsertCategorySql = `
     INSERT INTO categories (slug, name, subtitle, accent, sort_order)
     VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(slug) DO UPDATE SET
@@ -660,23 +664,24 @@ function seedDatabase(db) {
       subtitle = excluded.subtitle,
       accent = excluded.accent,
       sort_order = excluded.sort_order
-  `);
+  `;
 
   for (const cat of INITIAL_CATEGORIES) {
-    upsertCategory.run(cat.slug, cat.name, cat.subtitle, cat.accent, cat.sort_order);
+    await db.run(upsertCategorySql, [cat.slug, cat.name, cat.subtitle, cat.accent, cat.sort_order]);
   }
 
-  const productCount = db.prepare('SELECT COUNT(*) AS cnt FROM products').get().cnt;
+  const productCountRow = await db.get('SELECT COUNT(*) AS cnt FROM products');
+  const productCount = Number(productCountRow?.cnt || 0);
   if (productCount === 0) {
-    const insertProduct = db.prepare(`
+    const insertProductSql = `
       INSERT INTO products (
         slug, category_slug, title, short_spec_label, badge, delivery_type, eta_text,
         price_cny, original_price_cny, stock, sold_count,
         summary, features_json, detail_sections_json, purchase_note, seo_keywords, sort_order, is_active
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-    `);
+    `;
     for (const p of INITIAL_PRODUCTS) {
-      insertProduct.run(
+      await db.run(insertProductSql, [
         p.slug,
         p.category_slug,
         p.title,
@@ -693,11 +698,11 @@ function seedDatabase(db) {
         JSON.stringify(p.detail_sections),
         p.purchase_note,
         p.seo_keywords,
-        p.sort_order
-      );
+        p.sort_order,
+      ]);
     }
   } else {
-    const syncEditorial = db.prepare(`
+    const syncEditorialSql = `
       UPDATE products
       SET short_spec_label = ?,
           eta_text = ?,
@@ -707,9 +712,9 @@ function seedDatabase(db) {
           purchase_note = ?,
           seo_keywords = ?
       WHERE slug = ?
-    `);
+    `;
     for (const p of INITIAL_PRODUCTS) {
-      syncEditorial.run(
+      await db.run(syncEditorialSql, [
         p.short_spec_label,
         p.eta_text,
         p.summary,
@@ -717,24 +722,27 @@ function seedDatabase(db) {
         JSON.stringify(p.detail_sections),
         p.purchase_note,
         p.seo_keywords,
-        p.slug
-      );
+        p.slug,
+      ]);
     }
   }
 
-  const adminExists = db.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get();
+  const adminExists = await db.get("SELECT id FROM users WHERE role = 'admin' LIMIT 1");
   if (!adminExists) {
-    db.prepare(
-      'INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)'
-    ).run('StoreAdmin', config.adminEmail.toLowerCase(), hashPassword(config.adminPassword), 'admin');
+    await db.run('INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)', [
+      'StoreAdmin',
+      config.adminEmail.toLowerCase(),
+      hashPassword(config.adminPassword),
+      'admin',
+    ]);
   }
 }
 
-export function listCategories(db) {
-  return db.prepare('SELECT * FROM categories ORDER BY sort_order ASC, id ASC').all();
+export async function listCategories(db) {
+  return db.all('SELECT * FROM categories ORDER BY sort_order ASC, id ASC');
 }
 
-export function listProducts(db, { categorySlug = null, query = null, includeInactive = false } = {}) {
+export async function listProducts(db, { categorySlug = null, query = null, includeInactive = false } = {}) {
   const where = [];
   const params = [];
   if (!includeInactive) {
@@ -751,27 +759,25 @@ export function listProducts(db, { categorySlug = null, query = null, includeIna
     params.push(q, q, q, normalized, normalized);
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const rows = db
-    .prepare(
-      `SELECT p.*, c.name AS category_name, c.accent AS category_accent
-       FROM products p
-       JOIN categories c ON c.slug = p.category_slug
-       ${whereSql}
-       ORDER BY p.sort_order ASC, p.id ASC`
-    )
-    .all(...params);
+  const rows = await db.all(
+    `SELECT p.*, c.name AS category_name, c.accent AS category_accent
+     FROM products p
+     JOIN categories c ON c.slug = p.category_slug
+     ${whereSql}
+     ORDER BY p.sort_order ASC, p.id ASC`,
+    params
+  );
   return rows.map(hydrateProduct);
 }
 
-export function getProductBySlug(db, slug) {
-  const row = db
-    .prepare(
-      `SELECT p.*, c.name AS category_name, c.accent AS category_accent
-       FROM products p
-       JOIN categories c ON c.slug = p.category_slug
-       WHERE p.slug = ? AND p.is_active = 1`
-    )
-    .get(slug);
+export async function getProductBySlug(db, slug) {
+  const row = await db.get(
+    `SELECT p.*, c.name AS category_name, c.accent AS category_accent
+     FROM products p
+     JOIN categories c ON c.slug = p.category_slug
+     WHERE p.slug = ? AND p.is_active = 1`,
+    [slug]
+  );
   return row ? hydrateProduct(row) : null;
 }
 
@@ -795,10 +801,8 @@ export function hydrateProduct(row) {
   };
 }
 
-export function getOrderWithItems(db, orderRow) {
+export async function getOrderWithItems(db, orderRow) {
   if (!orderRow) return null;
-  const items = db
-    .prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC')
-    .all(orderRow.id);
+  const items = await db.all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC', [orderRow.id]);
   return { ...orderRow, items };
 }

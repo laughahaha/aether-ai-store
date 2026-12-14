@@ -10,14 +10,14 @@ import { renderLayout } from '../views/layout.js';
 import { renderOrdersPage } from '../views/orders.js';
 import { renderSeriesPage } from '../views/series.js';
 
-export function handlePageRoute(req, res, url, db) {
+export async function handlePageRoute(req, res, url, db) {
   const { pathname } = url;
-  const user = getCurrentUser(db, req);
-  const categories = listCategories(db);
+  const user = await getCurrentUser(db, req);
+  const categories = await listCategories(db);
 
   if (pathname === '/') {
     const query = url.searchParams.get('q') || '';
-    const allProducts = listProducts(db);
+    const allProducts = await listProducts(db);
     const metaTags = buildMetaTags({
       title: 'AetherAI 智算严选 - GPT / Gemini / Claude / 谷歌 / Muse 在售服务商店',
       description:
@@ -38,7 +38,6 @@ export function handlePageRoute(req, res, url, db) {
     return sendHtml(res, 200, html);
   }
 
-  // Series Interactive Workspace (/item/:slug or /category/:slug)
   const seriesMatch = pathname.match(/^\/(?:item|category)\/([a-z0-9_-]+)$/);
   if (seriesMatch) {
     const catSlug = seriesMatch[1];
@@ -46,7 +45,7 @@ export function handlePageRoute(req, res, url, db) {
     if (!cat) {
       return sendNotFound(res, user, categories);
     }
-    const allProducts = listProducts(db);
+    const allProducts = await listProducts(db);
     const seriesProducts = allProducts.filter((p) => p.category_slug === catSlug);
     const requestedSku = url.searchParams.get('sku');
     const selectedProduct =
@@ -75,16 +74,15 @@ export function handlePageRoute(req, res, url, db) {
     return sendHtml(res, 200, html);
   }
 
-  // Individual Product SEO Page (/product/:slug) -> renders the Series Workspace pre-checked to that product
   const productMatch = pathname.match(/^\/product\/([a-z0-9_-]+)$/);
   if (productMatch) {
     const slug = productMatch[1];
-    const product = getProductBySlug(db, slug);
+    const product = await getProductBySlug(db, slug);
     if (!product) {
       return sendNotFound(res, user, categories);
     }
     const cat = categories.find((c) => c.slug === product.category_slug);
-    const allProducts = listProducts(db);
+    const allProducts = await listProducts(db);
     const seriesProducts = allProducts.filter((p) => p.category_slug === product.category_slug);
 
     const metaTags = buildMetaTags({
@@ -112,14 +110,13 @@ export function handlePageRoute(req, res, url, db) {
   }
 
   if (pathname === '/orders') {
-    const allProducts = listProducts(db);
+    const allProducts = await listProducts(db);
     const initialOrderNo = url.searchParams.get('orderNo') || '';
-    const myOrders = user
-      ? db
-          .prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC, id DESC')
-          .all(user.id)
-          .map((o) => getOrderWithItems(db, o))
-      : [];
+    let myOrders = [];
+    if (user) {
+      const rows = await db.all('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC, id DESC', [user.id]);
+      myOrders = await Promise.all(rows.map((o) => getOrderWithItems(db, o)));
+    }
     const metaTags = buildMetaTags({
       title: '订单查询与交付中心',
       description: '输入订单号与下单邮箱即可免登录查询 AI 会员或 Muse Token 订单状态与卡密凭证，已登录用户自动同步历史订单。',
@@ -138,7 +135,7 @@ export function handlePageRoute(req, res, url, db) {
 
   if (pathname === '/auth') {
     const redirectTo = url.searchParams.get('redirect') || '/';
-    const allProducts = listProducts(db);
+    const allProducts = await listProducts(db);
     const metaTags = buildMetaTags({
       title: '用户登录与注册',
       description: '登录或注册 AetherAI 智算严选账户，统一管理您的 Gemini、GPT、Claude、谷歌与 Muse 订单。',
@@ -157,22 +154,22 @@ export function handlePageRoute(req, res, url, db) {
   }
 
   if (pathname === '/admin') {
-    const allProducts = listProducts(db, { includeInactive: true });
+    const allProducts = await listProducts(db, { includeInactive: true });
     let stats = { totalRevenue: 0, totalOrders: 0, pendingFulfillment: 0, totalUsers: 0 };
     let orders = [];
     if (user && user.role === 'admin') {
+      const revRow = await db.get("SELECT COALESCE(SUM(total_cny), 0) AS total FROM orders WHERE status IN ('paid', 'delivered')");
+      const cntRow = await db.get('SELECT COUNT(*) AS cnt FROM orders');
+      const pendRow = await db.get("SELECT COUNT(*) AS cnt FROM orders WHERE status = 'paid'");
+      const usersRow = await db.get('SELECT COUNT(*) AS cnt FROM users');
       stats = {
-        totalRevenue: db
-          .prepare("SELECT COALESCE(SUM(total_cny), 0) AS total FROM orders WHERE status IN ('paid', 'delivered')")
-          .get().total,
-        totalOrders: db.prepare('SELECT COUNT(*) AS cnt FROM orders').get().cnt,
-        pendingFulfillment: db.prepare("SELECT COUNT(*) AS cnt FROM orders WHERE status = 'paid'").get().cnt,
-        totalUsers: db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt,
+        totalRevenue: Number(revRow?.total || 0),
+        totalOrders: Number(cntRow?.cnt || 0),
+        pendingFulfillment: Number(pendRow?.cnt || 0),
+        totalUsers: Number(usersRow?.cnt || 0),
       };
-      orders = db
-        .prepare('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100')
-        .all()
-        .map((o) => getOrderWithItems(db, o));
+      const orderRows = await db.all('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100');
+      orders = await Promise.all(orderRows.map((o) => getOrderWithItems(db, o)));
     }
     const metaTags = buildMetaTags({
       title: '商家管理后台',

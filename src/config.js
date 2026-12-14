@@ -37,6 +37,8 @@ export const config = {
   siteName: process.env.SITE_NAME || 'AetherAI 智算严选',
   siteTagline: '全球顶尖 AI 会员与算力 Token 一站式数字商店',
   dbPath: path.resolve(ROOT_DIR, process.env.DB_PATH || './data/store.db'),
+  tursoUrl: process.env.TURSO_DATABASE_URL || '',
+  tursoToken: process.env.TURSO_AUTH_TOKEN || '',
   sessionSecret: process.env.SESSION_SECRET || fallbackSecret,
   adminEmail: process.env.ADMIN_EMAIL || 'admin@aetherai.store',
   adminPassword: process.env.ADMIN_PASSWORD || 'Admin@2026!',

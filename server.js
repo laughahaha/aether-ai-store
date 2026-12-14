@@ -37,7 +37,7 @@ function tryServeStatic(res, pathname) {
   return true;
 }
 
-const db = getDb();
+const db = await getDb();
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -52,8 +52,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/sitemap.xml') {
-      const categories = listCategories(db);
-      const products = listProducts(db);
+      const [categories, products] = await Promise.all([listCategories(db), listProducts(db)]);
       res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=1800' });
       res.end(generateSitemapXml(categories, products));
       return;
@@ -68,7 +67,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    handlePageRoute(req, res, url, db);
+    await handlePageRoute(req, res, url, db);
   } catch (err) {
     console.error('[Server Error]', err);
     if (!res.headersSent) {
@@ -80,7 +79,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(config.port, config.host, () => {
   console.log(`[AetherAI Store] Running at ${config.siteUrl} (listening on ${config.host}:${config.port})`);
-  console.log(`[AetherAI Store] SQLite DB: ${config.dbPath}`);
+  console.log(`[AetherAI Store] Storage mode: ${db.kind}${db.kind === 'local-sqlite' ? ` (${config.dbPath})` : ''}`);
 });
 
 function shutdown() {

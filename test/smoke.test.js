@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createDbAdapter } from '../src/db-adapter.js';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-store-test-'));
 const dbPath = path.join(tempDir, 'test.db');
@@ -192,6 +195,72 @@ async function runTests() {
   assert.ok(fulfilled.delivery_content.includes('myopenai@gmail.com'));
 
   console.log('ALL SMOKE TESTS PASSED (13 SKUs, SEO, Auth, Auto-delivery, Guest Lookup, Direct Recharge, Admin Fulfillment)');
+
+  // 7. Verify TursoHttpAdapter Hrana v2/pipeline protocol against a mock HTTP/SQLite endpoint
+  const memDb = new DatabaseSync(':memory:');
+  const mockTursoServer = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const results = [];
+    for (const op of body.requests || []) {
+      if (op.type === 'execute') {
+        const sql = op.stmt.sql;
+        const args = (op.stmt.args || []).map((a) =>
+          a.type === 'null' ? null : a.type === 'integer' || a.type === 'float' ? Number(a.value) : a.value
+        );
+        const isQuery = /^\s*(SELECT|PRAGMA)/i.test(sql);
+        if (isQuery) {
+          const stmt = memDb.prepare(sql);
+          const rowsRaw = stmt.all(...args);
+          const cols = rowsRaw.length ? Object.keys(rowsRaw[0]).map((name) => ({ name })) : [];
+          const rows = rowsRaw.map((r) =>
+            cols.map((c) => {
+              const v = r[c.name];
+              if (v === null || v === undefined) return { type: 'null' };
+              if (typeof v === 'number') return { type: Number.isInteger(v) ? 'integer' : 'float', value: String(v) };
+              return { type: 'text', value: String(v) };
+            })
+          );
+          results.push({ type: 'ok', response: { type: 'execute', result: { cols, rows, affected_row_count: 0, last_insert_rowid: null } } });
+        } else {
+          const info = memDb.prepare(sql).run(...args);
+          results.push({
+            type: 'ok',
+            response: {
+              type: 'execute',
+              result: { cols: [], rows: [], affected_row_count: Number(info.changes || 0), last_insert_rowid: Number(info.lastInsertRowid || 0) },
+            },
+          });
+        }
+      } else if (op.type === 'close') {
+        results.push({ type: 'ok', response: { type: 'close' } });
+      }
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ baton: body.baton || 'baton-1', base_url: null, results }));
+  });
+  await new Promise((r) => mockTursoServer.listen(0, '127.0.0.1', r));
+  const tursoPort = mockTursoServer.address().port;
+  try {
+    const tursoDb = createDbAdapter({
+      dbPath: '',
+      tursoUrl: `libsql://127.0.0.1:${tursoPort}`.replace('libsql://', 'http://'),
+      tursoToken: 'mock-token',
+    });
+    await tursoDb.exec('CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, price REAL);');
+    await tursoDb.transaction(async (tx) => {
+      const r = await tx.run('INSERT INTO items (name, price) VALUES (?, ?)', ['Muse Token', 18]);
+      assert.equal(r.lastInsertRowid, 1);
+    });
+    const row = await tursoDb.get('SELECT * FROM items WHERE id = ?', [1]);
+    assert.equal(row.name, 'Muse Token');
+    assert.equal(row.price, 18);
+    console.log('TURSO HTTP ADAPTER TESTS PASSED');
+  } finally {
+    mockTursoServer.close();
+    memDb.close();
+  }
 }
 
 try {

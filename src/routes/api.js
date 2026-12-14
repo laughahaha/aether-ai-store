@@ -17,8 +17,8 @@ import {
 } from '../payment.js';
 import { generateOrderNo, isValidEmail, readJsonBody, sendJson } from '../utils.js';
 
-function requireAuth(db, req, res) {
-  const user = getCurrentUser(db, req);
+async function requireAuth(db, req, res) {
+  const user = await getCurrentUser(db, req);
   if (!user) {
     sendJson(res, 401, { ok: false, error: '请先登录您的账户' });
     return null;
@@ -26,8 +26,8 @@ function requireAuth(db, req, res) {
   return user;
 }
 
-function requireAdmin(db, req, res) {
-  const user = requireAuth(db, req, res);
+async function requireAdmin(db, req, res) {
+  const user = await requireAuth(db, req, res);
   if (!user) return null;
   if (user.role !== 'admin') {
     sendJson(res, 403, { ok: false, error: '需要管理员权限才能执行此操作' });
@@ -36,40 +36,41 @@ function requireAdmin(db, req, res) {
   return user;
 }
 
-function completeOrderPayment(db, order, tradeNo) {
+async function completeOrderPayment(db, order, tradeNo) {
   if (order.status !== 'pending') {
     return getOrderWithItems(db, order);
   }
-  const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC').all(order.id);
+  const items = await db.all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC', [order.id]);
   const allAuto = items.length > 0 && items.every((item) => item.delivery_type === 'auto_card');
 
-  const incSold = db.prepare('UPDATE products SET sold_count = sold_count + ? WHERE id = ?');
   for (const item of items) {
-    incSold.run(item.quantity, item.product_id);
+    await db.run('UPDATE products SET sold_count = sold_count + ? WHERE id = ?', [item.quantity, item.product_id]);
   }
 
   if (allAuto) {
     const deliveredText = buildDemoDeliveryContent(order, items);
-    db.prepare(
+    await db.run(
       `UPDATE orders
        SET status = 'delivered',
            payment_trade_no = ?,
            delivery_content = ?,
            paid_at = datetime('now'),
            delivered_at = datetime('now')
-       WHERE id = ?`
-    ).run(tradeNo, deliveredText, order.id);
+       WHERE id = ?`,
+      [tradeNo, deliveredText, order.id]
+    );
   } else {
-    db.prepare(
+    await db.run(
       `UPDATE orders
        SET status = 'paid',
            payment_trade_no = ?,
            paid_at = datetime('now')
-       WHERE id = ?`
-    ).run(tradeNo, order.id);
+       WHERE id = ?`,
+      [tradeNo, order.id]
+    );
   }
 
-  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id);
+  const updated = await db.get('SELECT * FROM orders WHERE id = ?', [order.id]);
   return getOrderWithItems(db, updated);
 }
 
@@ -79,11 +80,16 @@ export async function handleApiRoute(req, res, url, db) {
 
   try {
     if (method === 'GET' && pathname === '/api/health') {
-      return sendJson(res, 200, { ok: true, status: 'healthy', timestamp: new Date().toISOString() });
+      return sendJson(res, 200, {
+        ok: true,
+        status: 'healthy',
+        storage: db.kind,
+        timestamp: new Date().toISOString(),
+      });
     }
 
     if (method === 'GET' && pathname === '/api/me') {
-      const user = getCurrentUser(db, req);
+      const user = await getCurrentUser(db, req);
       return sendJson(res, 200, { ok: true, user });
     }
 
@@ -103,17 +109,20 @@ export async function handleApiRoute(req, res, url, db) {
         return sendJson(res, 400, { ok: false, error: '密码长度需在 6 到 72 位之间' });
       }
 
-      const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+      const existing = await db.get('SELECT id FROM users WHERE email = ?', [email]);
       if (existing) {
         return sendJson(res, 409, { ok: false, error: '该邮箱已注册，请直接登录' });
       }
 
-      const result = db
-        .prepare('INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)')
-        .run(username, email, hashPassword(password), 'user');
+      const result = await db.run('INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)', [
+        username,
+        email,
+        hashPassword(password),
+        'user',
+      ]);
       const userId = Number(result.lastInsertRowid);
-      const user = db.prepare('SELECT id, username, email, role, created_at FROM users WHERE id = ?').get(userId);
-      const signedToken = createUserSession(db, userId);
+      const user = await db.get('SELECT id, username, email, role, created_at FROM users WHERE id = ?', [userId]);
+      const signedToken = await createUserSession(db, userId);
 
       return sendJson(
         res,
@@ -132,12 +141,12 @@ export async function handleApiRoute(req, res, url, db) {
         return sendJson(res, 400, { ok: false, error: '请输入邮箱和密码' });
       }
 
-      const userRow = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+      const userRow = await db.get('SELECT * FROM users WHERE email = ?', [email]);
       if (!userRow || !verifyPassword(password, userRow.password_hash)) {
         return sendJson(res, 401, { ok: false, error: '邮箱或密码错误' });
       }
 
-      const signedToken = createUserSession(db, userRow.id);
+      const signedToken = await createUserSession(db, userRow.id);
       const user = {
         id: userRow.id,
         username: userRow.username,
@@ -154,20 +163,20 @@ export async function handleApiRoute(req, res, url, db) {
     }
 
     if (method === 'POST' && pathname === '/api/auth/logout') {
-      destroyUserSession(db, req);
+      await destroyUserSession(db, req);
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookieHeader() });
     }
 
     if (method === 'GET' && pathname === '/api/products') {
       const categorySlug = url.searchParams.get('category') || 'all';
       const query = url.searchParams.get('q') || '';
-      const categories = listCategories(db);
-      const products = listProducts(db, { categorySlug, query });
+      const categories = await listCategories(db);
+      const products = await listProducts(db, { categorySlug, query });
       return sendJson(res, 200, { ok: true, categories, products });
     }
 
     if (method === 'POST' && pathname === '/api/orders') {
-      const user = getCurrentUser(db, req);
+      const user = await getCurrentUser(db, req);
       const body = await readJsonBody(req);
       const rawItems = Array.isArray(body.items) ? body.items : [];
       const contactEmail = String(body.contactEmail || (user ? user.email : '')).trim().toLowerCase();
@@ -196,18 +205,13 @@ export async function handleApiRoute(req, res, url, db) {
         normalizedItems.push({ productId, quantity });
       }
 
-      let createdOrder = null;
-      let paymentIntent = null;
-
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        const selectProduct = db.prepare('SELECT * FROM products WHERE id = ? AND is_active = 1');
+      const { createdOrder, paymentIntent } = await db.transaction(async (tx) => {
         const resolvedItems = [];
         let totalCny = 0;
         let requiresTargetAccount = false;
 
         for (const reqItem of normalizedItems) {
-          const product = selectProduct.get(reqItem.productId);
+          const product = await tx.get('SELECT * FROM products WHERE id = ? AND is_active = 1', [reqItem.productId]);
           if (!product) {
             throw Object.assign(new Error('所选商品不存在或已下架'), { status: 404 });
           }
@@ -228,58 +232,46 @@ export async function handleApiRoute(req, res, url, db) {
           });
         }
 
-        const decStock = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?');
         for (const item of resolvedItems) {
-          decStock.run(item.quantity, item.product.id);
+          await tx.run('UPDATE products SET stock = stock - ? WHERE id = ?', [item.quantity, item.product.id]);
         }
 
         const orderNo = generateOrderNo();
-        const insertOrder = db.prepare(`
-          INSERT INTO orders (
+        const orderRes = await tx.run(
+          `INSERT INTO orders (
             order_no, user_id, contact_email, lookup_pin, target_account,
             payment_provider, total_cny, status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')
-        `);
-        const orderRes = insertOrder.run(
-          orderNo,
-          user ? user.id : null,
-          contactEmail,
-          lookupPin,
-          targetAccount,
-          paymentProvider,
-          totalCny
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
+          [orderNo, user ? user.id : null, contactEmail, lookupPin, targetAccount, paymentProvider, totalCny]
         );
         const orderId = Number(orderRes.lastInsertRowid);
 
-        const insertItem = db.prepare(`
-          INSERT INTO order_items (
-            order_id, product_id, product_title, category_slug,
-            delivery_type, unit_price_cny, quantity, subtotal_cny
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `);
         for (const item of resolvedItems) {
-          insertItem.run(
-            orderId,
-            item.product.id,
-            item.product.title,
-            item.product.category_slug,
-            item.product.delivery_type,
-            item.product.price_cny,
-            item.quantity,
-            item.subtotal
+          await tx.run(
+            `INSERT INTO order_items (
+              order_id, product_id, product_title, category_slug,
+              delivery_type, unit_price_cny, quantity, subtotal_cny
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              orderId,
+              item.product.id,
+              item.product.title,
+              item.product.category_slug,
+              item.product.delivery_type,
+              item.product.price_cny,
+              item.quantity,
+              item.subtotal,
+            ]
           );
         }
 
-        const orderRow = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
-        paymentIntent = createPaymentIntent(orderRow, paymentProvider);
-        db.prepare('UPDATE orders SET payment_trade_no = ? WHERE id = ?').run(paymentIntent.tradeNo, orderId);
-        createdOrder = getOrderWithItems(db, db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId));
-
-        db.exec('COMMIT');
-      } catch (err) {
-        db.exec('ROLLBACK');
-        throw err;
-      }
+        const orderRow = await tx.get('SELECT * FROM orders WHERE id = ?', [orderId]);
+        const intent = createPaymentIntent(orderRow, paymentProvider);
+        await tx.run('UPDATE orders SET payment_trade_no = ? WHERE id = ?', [intent.tradeNo, orderId]);
+        const finalOrderRow = await tx.get('SELECT * FROM orders WHERE id = ?', [orderId]);
+        const items = await tx.all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC', [orderId]);
+        return { createdOrder: { ...finalOrderRow, items }, paymentIntent: intent };
+      });
 
       return sendJson(res, 201, {
         ok: true,
@@ -292,8 +284,8 @@ export async function handleApiRoute(req, res, url, db) {
     if (method === 'POST' && mockPayMatch) {
       const orderNo = mockPayMatch[1];
       const body = await readJsonBody(req);
-      const user = getCurrentUser(db, req);
-      const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
+      const user = await getCurrentUser(db, req);
+      const order = await db.get('SELECT * FROM orders WHERE order_no = ?', [orderNo]);
       if (!order) {
         return sendJson(res, 404, { ok: false, error: '未找到该订单' });
       }
@@ -305,17 +297,15 @@ export async function handleApiRoute(req, res, url, db) {
       }
 
       const tradeNo = order.payment_trade_no || `MOCK${Date.now().toString(36).toUpperCase()}`;
-      const updatedOrder = completeOrderPayment(db, order, tradeNo);
+      const updatedOrder = await completeOrderPayment(db, order, tradeNo);
       return sendJson(res, 200, { ok: true, order: updatedOrder });
     }
 
     if (method === 'GET' && pathname === '/api/orders/my') {
-      const user = requireAuth(db, req, res);
+      const user = await requireAuth(db, req, res);
       if (!user) return;
-      const rows = db
-        .prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC, id DESC')
-        .all(user.id);
-      const orders = rows.map((row) => getOrderWithItems(db, row));
+      const rows = await db.all('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC, id DESC', [user.id]);
+      const orders = await Promise.all(rows.map((row) => getOrderWithItems(db, row)));
       return sendJson(res, 200, { ok: true, orders });
     }
 
@@ -328,7 +318,7 @@ export async function handleApiRoute(req, res, url, db) {
         return sendJson(res, 400, { ok: false, error: '请输入订单号以及下单邮箱（或 6 位查询码）' });
       }
 
-      const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
+      const order = await db.get('SELECT * FROM orders WHERE order_no = ?', [orderNo]);
       if (!order) {
         return sendJson(res, 404, { ok: false, error: '未查询到该订单号，请核对后重试' });
       }
@@ -336,7 +326,7 @@ export async function handleApiRoute(req, res, url, db) {
         return sendJson(res, 403, { ok: false, error: '下单邮箱或查询码与订单不匹配' });
       }
 
-      return sendJson(res, 200, { ok: true, order: getOrderWithItems(db, order) });
+      return sendJson(res, 200, { ok: true, order: await getOrderWithItems(db, order) });
     }
 
     const notifyMatch = pathname.match(/^\/api\/payments\/notify\/([a-z0-9_-]+)$/);
@@ -347,30 +337,30 @@ export async function handleApiRoute(req, res, url, db) {
       if (!verification.ok) {
         return sendJson(res, 400, { ok: false, error: verification.reason });
       }
-      const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(verification.orderNo);
+      const order = await db.get('SELECT * FROM orders WHERE order_no = ?', [verification.orderNo]);
       if (!order) {
         return sendJson(res, 404, { ok: false, error: '订单不存在' });
       }
-      const updated = completeOrderPayment(db, order, verification.tradeNo);
+      const updated = await completeOrderPayment(db, order, verification.tradeNo);
       return sendJson(res, 200, { ok: true, order: updated });
     }
 
     if (method === 'GET' && pathname === '/api/admin/overview') {
-      const admin = requireAdmin(db, req, res);
+      const admin = await requireAdmin(db, req, res);
       if (!admin) return;
+      const revRow = await db.get("SELECT COALESCE(SUM(total_cny), 0) AS total FROM orders WHERE status IN ('paid', 'delivered')");
+      const cntRow = await db.get('SELECT COUNT(*) AS cnt FROM orders');
+      const pendRow = await db.get("SELECT COUNT(*) AS cnt FROM orders WHERE status = 'paid'");
+      const usersRow = await db.get('SELECT COUNT(*) AS cnt FROM users');
       const stats = {
-        totalRevenue: db
-          .prepare("SELECT COALESCE(SUM(total_cny), 0) AS total FROM orders WHERE status IN ('paid', 'delivered')")
-          .get().total,
-        totalOrders: db.prepare('SELECT COUNT(*) AS cnt FROM orders').get().cnt,
-        pendingFulfillment: db.prepare("SELECT COUNT(*) AS cnt FROM orders WHERE status = 'paid'").get().cnt,
-        totalUsers: db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt,
+        totalRevenue: Number(revRow?.total || 0),
+        totalOrders: Number(cntRow?.cnt || 0),
+        pendingFulfillment: Number(pendRow?.cnt || 0),
+        totalUsers: Number(usersRow?.cnt || 0),
       };
-      const orderRows = db
-        .prepare('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100')
-        .all();
-      const orders = orderRows.map((row) => getOrderWithItems(db, row));
-      const products = listProducts(db, { includeInactive: true });
+      const orderRows = await db.all('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100');
+      const orders = await Promise.all(orderRows.map((row) => getOrderWithItems(db, row)));
+      const products = await listProducts(db, { includeInactive: true });
       return sendJson(res, 200, {
         ok: true,
         stats,
@@ -382,7 +372,7 @@ export async function handleApiRoute(req, res, url, db) {
 
     const fulfillMatch = pathname.match(/^\/api\/admin\/orders\/([A-Za-z0-9_-]+)\/fulfill$/);
     if (method === 'POST' && fulfillMatch) {
-      const admin = requireAdmin(db, req, res);
+      const admin = await requireAdmin(db, req, res);
       if (!admin) return;
       const orderNo = fulfillMatch[1];
       const body = await readJsonBody(req);
@@ -391,7 +381,7 @@ export async function handleApiRoute(req, res, url, db) {
         return sendJson(res, 400, { ok: false, error: '无效的订单状态' });
       }
 
-      const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
+      const order = await db.get('SELECT * FROM orders WHERE order_no = ?', [orderNo]);
       if (!order) {
         return sendJson(res, 404, { ok: false, error: '订单不存在' });
       }
@@ -400,7 +390,7 @@ export async function handleApiRoute(req, res, url, db) {
       const adminNote = String(body.adminNote ?? order.admin_note ?? '').trim();
 
       if (targetStatus === 'delivered' && !deliveryContent) {
-        const items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(order.id);
+        const items = await db.all('SELECT * FROM order_items WHERE order_id = ?', [order.id]);
         const targetInfo = order.target_account ? `\n充值目标账号: ${order.target_account}` : '';
         deliveryContent =
           `【后台直充 / 交付回执】\n订单号: ${order.order_no}${targetInfo}\n` +
@@ -409,32 +399,34 @@ export async function handleApiRoute(req, res, url, db) {
       }
 
       if (order.status === 'pending' && (targetStatus === 'paid' || targetStatus === 'delivered')) {
-        const items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(order.id);
-        const incSold = db.prepare('UPDATE products SET sold_count = sold_count + ? WHERE id = ?');
-        for (const item of items) incSold.run(item.quantity, item.product_id);
+        const items = await db.all('SELECT * FROM order_items WHERE order_id = ?', [order.id]);
+        for (const item of items) {
+          await db.run('UPDATE products SET sold_count = sold_count + ? WHERE id = ?', [item.quantity, item.product_id]);
+        }
       }
 
-      db.prepare(
+      await db.run(
         `UPDATE orders
          SET status = ?,
              delivery_content = ?,
              admin_note = ?,
              paid_at = COALESCE(paid_at, CASE WHEN ? IN ('paid','delivered') THEN datetime('now') ELSE NULL END),
              delivered_at = CASE WHEN ? = 'delivered' THEN COALESCE(delivered_at, datetime('now')) ELSE delivered_at END
-         WHERE id = ?`
-      ).run(targetStatus, deliveryContent, adminNote, targetStatus, targetStatus, order.id);
+         WHERE id = ?`,
+        [targetStatus, deliveryContent, adminNote, targetStatus, targetStatus, order.id]
+      );
 
-      const updated = getOrderWithItems(db, db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id));
+      const updated = await getOrderWithItems(db, await db.get('SELECT * FROM orders WHERE id = ?', [order.id]));
       return sendJson(res, 200, { ok: true, order: updated });
     }
 
     const adminProductMatch = pathname.match(/^\/api\/admin\/products\/(\d+)$/);
     if (method === 'PATCH' && adminProductMatch) {
-      const admin = requireAdmin(db, req, res);
+      const admin = await requireAdmin(db, req, res);
       if (!admin) return;
       const productId = Number.parseInt(adminProductMatch[1], 10);
       const body = await readJsonBody(req);
-      const product = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
+      const product = await db.get('SELECT * FROM products WHERE id = ?', [productId]);
       if (!product) {
         return sendJson(res, 404, { ok: false, error: '商品不存在' });
       }
@@ -447,13 +439,13 @@ export async function handleApiRoute(req, res, url, db) {
         return sendJson(res, 400, { ok: false, error: '价格或库存数值不合法' });
       }
 
-      db.prepare('UPDATE products SET price_cny = ?, stock = ?, is_active = ?, badge = ? WHERE id = ?').run(
+      await db.run('UPDATE products SET price_cny = ?, stock = ?, is_active = ?, badge = ? WHERE id = ?', [
         priceCny,
         stock,
         isActive,
         badge,
-        productId
-      );
+        productId,
+      ]);
       return sendJson(res, 200, { ok: true });
     }
 

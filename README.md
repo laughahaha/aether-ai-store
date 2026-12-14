@@ -30,15 +30,19 @@ npm start
 
 默认管理员信息可在 `.env` 中通过 `ADMIN_EMAIL` / `ADMIN_PASSWORD` 配置（未配置 `.env` 时默认为 `admin@aetherai.store` / `Admin@2026!`）。**公网部署前请务必在 `.env` 中修改 `ADMIN_PASSWORD` 与 `SESSION_SECRET`。**
 
-## 公开上线与被搜索引擎收录步骤
+## 公开上线与被搜索引擎收录步骤（推荐 ¥0 永久持久化方案）
 
-1. **部署到云服务器 / Railway / Render**：
-   - 使用内置 `Dockerfile` 或 `render.yaml` 部署，并挂载持久化磁盘到 `/app/data`（保存 SQLite 数据库 `store.db`）。
-   - 配置 `SITE_URL=https://你的域名.com` 与 HTTPS（Nginx 反向代理或平台自带 TLS）。
-2. **提交搜索引擎收录**：
-   - 在 [Google Search Console](https://search.google.com/search-console)、[Bing Webmaster](https://www.bing.com/webmasters) 与 [百度搜索资源平台](https://ziyuan.baidu.com/) 验证您的域名。
-   - 提交站点地图：`https://你的域名.com/sitemap.xml`。
-3. **验证测试**：
+本项目支持 **本地 SQLite** 与 **云端 Turso (libSQL) 免费永久数据库** 双模式自动切换，无需任何第三方 npm 依赖：
+
+1. **创建免费永久云数据库（Turso，5GB 免费空间，无需绑卡）**：
+   - 登录 [Turso](https://turso.tech)（支持 GitHub 一键登录），创建一个数据库，复制 `TURSO_DATABASE_URL`（如 `libsql://xxx.turso.io`）和 `TURSO_AUTH_TOKEN`。
+2. **免费部署到 Render**：
+   - 将代码推送到 GitHub 后，在 [Render](https://render.com) 选择 **New → Blueprint** 关联仓库（已配置 `plan: free`）。
+   - 在环境变量填入 `TURSO_DATABASE_URL`、`TURSO_AUTH_TOKEN`、`ADMIN_PASSWORD` 与 `SITE_URL=https://你的服务.onrender.com`。
+   - 即实现 **¥0 成本公网永久上线 + 用户和订单数据永不丢失**。
+3. **提交搜索引擎收录**：
+   - 在 [Google Search Console](https://search.google.com/search-console)、[Bing Webmaster](https://www.bing.com/webmasters) 与 [百度搜索资源平台](https://ziyuan.baidu.com/) 验证您的域名，并提交站点地图：`https://你的域名.com/sitemap.xml`。
+4. **验证测试**：
    ```bash
    node test/smoke.test.js
    ```
