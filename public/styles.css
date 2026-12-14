@@ -1326,7 +1326,7 @@ textarea {
   color: var(--text-secondary);
 }
 
-.form-field input,
+.form-field input:not([type="radio"]):not([type="checkbox"]),
 .form-field select,
 .form-field textarea {
   width: 100%;
@@ -1620,14 +1620,30 @@ textarea {
 
 .provider-option {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: flex-start;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 11px 13px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.025);
   border: 1px solid var(--border);
   cursor: pointer;
-  font-size: 13px;
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.provider-option input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  flex: 0 0 auto;
+  accent-color: #6366f1;
+}
+
+.provider-option > div {
+  flex: 1;
+  text-align: left;
 }
 
 .provider-option.is-selected {

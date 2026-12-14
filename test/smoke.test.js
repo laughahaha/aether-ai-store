@@ -54,9 +54,13 @@ async function runTests() {
   assert.equal(homeRes.status, 200);
   const homeHtml = await homeRes.text();
   assert.ok(homeHtml.includes('智算严选'));
+  assert.ok(homeHtml.includes('1625823652'), 'Homepage should display after-sales QQ');
   assert.ok(!homeHtml.includes('精选自动化数字交付与 AI 账号直充'));
   assert.ok(!homeHtml.includes('首页展开即览 5 大核心在售服务系列'));
   assert.ok(!homeHtml.includes('从下单到交付，每一步都清晰可控'));
+  assert.ok(!homeHtml.includes('下单前必读与常见问题'));
+  assert.ok(!homeHtml.includes('openCartBtn'), 'Shopping cart button should be removed');
+  assert.ok(!homeHtml.includes('加入购物袋'), 'Add to cart button should be removed');
   for (const seriesTitle of ['Gemini系列', 'GPT系列', 'Claude系列', '谷歌系列', 'Muse系列']) {
     assert.ok(homeHtml.includes(seriesTitle), `Missing series card on homepage: ${seriesTitle}`);
   }
@@ -87,6 +91,8 @@ async function runTests() {
   assert.ok(geminiPage.includes('选择商品规格'));
   assert.ok(geminiPage.includes('【家庭组】Gemini Pro 1个月'));
   assert.ok(geminiPage.includes('商品详情与说明'));
+  assert.ok(!geminiPage.includes('购买说明'), 'Duplicate purchase note box should be removed');
+  assert.ok(!geminiPage.includes('加入购物袋'), 'Add to cart button should be removed');
 
   const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
   assert.equal(sitemapRes.status, 200);
@@ -107,15 +113,15 @@ async function runTests() {
   const userCookie = extractCookie(regRes);
   assert.ok(userCookie.includes('aether_sid='), 'Expected session cookie');
 
-  // Verify WeChat & Alipay QR images are served, popup modal removed, and QQ is NOT leaked before verification
+  // Verify WeChat & Alipay QR images are served and popup modal is removed
   const qrImgRes = await fetch(`${baseUrl}/images/wechat-pay-qr.jpg`);
   assert.equal(qrImgRes.status, 200);
   const aliImgRes = await fetch(`${baseUrl}/images/alipay-qr.jpg`);
   assert.equal(aliImgRes.status, 200);
   assert.ok(!homeHtml.includes('afterSalesModal'), 'Centered popup modal should be removed');
-  assert.ok(!homeHtml.includes('1625823652'), 'After-sales QQ must NOT be leaked before payment');
   const appJsText = await (await fetch(`${baseUrl}/app.js`)).text();
   assert.ok(!appJsText.includes('1625823652'), 'After-sales QQ must NOT be hardcoded in public app.js');
+  assert.ok(!appJsText.includes('checkoutTarget'), 'Target recharge account field should be removed');
 
   // 3. Create real WeChat QR order -> switch to Alipay QR -> submit-payment (still no QQ) -> auto QR listener verifies -> status returns QQ
   const productsRes = await fetch(`${baseUrl}/api/products`);
@@ -219,25 +225,13 @@ async function runTests() {
   const lookupData = await lookupRes.json();
   assert.equal(lookupData.order.order_no, order1Data.order.order_no);
 
-  // 5. Direct recharge order requires targetAccount -> submit-payment -> verifying -> admin fulfill
-  const badDirectRes = await fetch(`${baseUrl}/api/orders`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      items: [{ productId: gptPlusDirect.id, quantity: 1 }],
-      contactEmail: 'guest@test.local',
-      paymentProvider: 'wechat_qr',
-    }),
-  });
-  assert.equal(badDirectRes.status, 400);
-
+  // 5. Direct recharge order works WITHOUT targetAccount -> submit-payment -> verifying -> admin fulfill
   const directOrderRes = await fetch(`${baseUrl}/api/orders`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       items: [{ productId: gptPlusDirect.id, quantity: 1 }],
       contactEmail: 'guest@test.local',
-      targetAccount: 'myopenai@gmail.com',
       lookupPin: '123456',
       paymentProvider: 'wechat_qr',
     }),
@@ -265,12 +259,12 @@ async function runTests() {
   const fulfillRes = await fetch(`${baseUrl}/api/admin/orders/${directOrder.order_no}/fulfill`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-    body: JSON.stringify({ status: 'delivered', deliveryContent: '已为 myopenai@gmail.com 完成直充' }),
+    body: JSON.stringify({ status: 'delivered', deliveryContent: '已为您的账号完成直充' }),
   });
   assert.equal(fulfillRes.status, 200);
   const fulfilled = (await fulfillRes.json()).order;
   assert.equal(fulfilled.status, 'delivered');
-  assert.ok(fulfilled.delivery_content.includes('myopenai@gmail.com'));
+  assert.ok(fulfilled.delivery_content.includes('完成直充'));
 
   // 7. Verify designated merchant email 310356645@qq.com automatically gets admin role
   const merchantRegRes = await fetch(`${baseUrl}/api/auth/register`, {

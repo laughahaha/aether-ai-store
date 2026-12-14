@@ -73,7 +73,6 @@ export function renderProductDetailPage({ product, relatedProducts }) {
               </div>
             </div>
             <div class="detail-cta-row">
-              <button type="button" class="btn-ghost add-to-cart-btn" data-product-id="${product.id}" data-qty-source="detailQtyInput">加入购物车</button>
               <button type="button" class="btn-primary buy-now-btn" data-product-id="${product.id}" data-qty-source="detailQtyInput">立即下单购买</button>
             </div>
           </div>

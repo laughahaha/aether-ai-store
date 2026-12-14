@@ -254,8 +254,6 @@ export async function handleApiRoute(req, res, url, db) {
       const { createdOrder, paymentIntent } = await db.transaction(async (tx) => {
         const resolvedItems = [];
         let totalCny = 0;
-        let requiresTargetAccount = false;
-
         for (const reqItem of normalizedItems) {
           const product = await tx.get('SELECT * FROM products WHERE id = ? AND is_active = 1', [reqItem.productId]);
           if (!product) {
@@ -264,18 +262,9 @@ export async function handleApiRoute(req, res, url, db) {
           if (product.stock < reqItem.quantity) {
             throw Object.assign(new Error(`「${product.title}」库存不足（当前余 ${product.stock}）`), { status: 409 });
           }
-          if (product.delivery_type === 'direct_recharge') {
-            requiresTargetAccount = true;
-          }
           const subtotal = Number((product.price_cny * reqItem.quantity).toFixed(2));
           totalCny = Number((totalCny + subtotal).toFixed(2));
           resolvedItems.push({ product, quantity: reqItem.quantity, subtotal });
-        }
-
-        if (requiresTargetAccount && targetAccount.length < 3) {
-          throw Object.assign(new Error('订单包含「官方直充 / 家庭组」商品，请填写需要充值的目标账号或邮箱'), {
-            status: 400,
-          });
         }
 
         for (const item of resolvedItems) {

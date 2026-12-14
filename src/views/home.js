@@ -1,3 +1,4 @@
+import { config } from '../config.js';
 import { escapeHtml, formatCny } from '../utils.js';
 import { getCategoryIconSvg } from './layout.js';
 
@@ -174,16 +175,15 @@ export function renderHomePage({ categories, products, initialQuery = '' }) {
         <div class="hero-cta-group">
           <a href="#catalog" class="btn-primary">探索在售服务 →</a>
           <a href="/orders" class="btn-ghost">查询已有订单</a>
+          <button type="button" class="btn-ghost copy-qq-btn" data-qq="${escapeHtml(config.afterSalesQQ)}">售后 QQ：${escapeHtml(config.afterSalesQQ)}（点击复制）</button>
         </div>
 
         <div class="hero-highlights">
-          <span>自动交付</span>
-          <span class="dot-sep"></span>
-          <span>凭据加密</span>
+          <span>自动 / 人工快速交付</span>
           <span class="dot-sep"></span>
           <span>独立单号实时追踪</span>
           <span class="dot-sep"></span>
-          <span>支持 50 份批量下单</span>
+          <span>售后客服 QQ：${escapeHtml(config.afterSalesQQ)}</span>
         </div>
       </div>
     </div>
@@ -222,33 +222,6 @@ export function renderHomePage({ categories, products, initialQuery = '' }) {
 
       <!-- Filtered Direct SKU Search Results (Shown only when typing search query) -->
       <div class="product-grid" id="homeSearchResultsGrid" hidden></div>
-    </div>
-  </section>
-
-  <section class="faq-section">
-    <div class="container">
-      <div class="section-head">
-        <span class="section-eyebrow">FAQ &amp; GUIDE</span>
-        <h2>下单前必读与常见问题</h2>
-      </div>
-      <div class="faq-grid">
-        <details class="faq-item glass-card" open>
-          <summary>如何在页面中切换和勾选具体产品？</summary>
-          <p>在首页「在售服务」点击任意系列卡片（如 <strong>Gemini系列</strong> 或 <strong>GPT系列</strong>）进入后，右侧提供全部规格的勾选切换列表，选中不同规格时左侧会自动同步该产品的专属权益、账号要求与质保说明。</p>
-        </details>
-        <details class="faq-item glass-card">
-          <summary>成品号、活动号与官方直充有什么区别？</summary>
-          <p><strong>成品号 / 活动号</strong>付款后自动发卡密（含账号密码），即登即用；<strong>官方直充 / 家庭组</strong>则是开通到您本人提供的邮箱账号上，100% 保留原有历史对话与云盘文件。</p>
-        </details>
-        <details class="faq-item glass-card">
-          <summary>不注册登录可以购买和查询订单吗？</summary>
-          <p>可以。未登录也可以直接下单并获得订单号与 6 位查询码，随时在「订单查询」页面凭订单号 + 邮箱提取卡密；注册登录后更可自动同步名下全部历史订单。</p>
-        </details>
-        <details class="faq-item glass-card">
-          <summary>Google 邮箱与 Muse Token 登录后需要注意什么？</summary>
-          <p>Google 邮箱建议首登后先使用常用节点设备养号 7 天再修改全部安全信息；Muse Token 建议配合干净海外节点与浏览器无痕模式激活使用。</p>
-        </details>
-      </div>
     </div>
   </section>`;
 }

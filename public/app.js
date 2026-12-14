@@ -4,11 +4,7 @@
   const providers = Array.isArray(boot.providers) ? boot.providers : [];
   const productMap = new Map(products.map((p) => [Number(p.id), p]));
 
-  const CART_KEY = 'aether_ai_cart_v1';
-
   const els = {
-    cartCountBadge: document.getElementById('cartCountBadge'),
-    openCartBtn: document.getElementById('openCartBtn'),
     closeCartBtn: document.getElementById('closeCartBtn'),
     cartBackdrop: document.getElementById('cartBackdrop'),
     cartDrawer: document.getElementById('cartDrawer'),
@@ -31,32 +27,11 @@
   const alipayQrImage = boot.alipayQrImage || '/images/alipay-qr.jpg';
   const qrListenerEnabled = Boolean(boot.qrListenerEnabled);
 
-  let cart = loadCart();
+  let activeOrderDraft = null;
   let selectedProvider = providers[0]?.id || 'wechat_qr';
   let activeCheckoutResult = null;
   let pollTimerId = null;
   let authMode = 'login';
-
-  function loadCart() {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(CART_KEY) || '[]');
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter((item) => productMap.has(Number(item.productId)) && Number(item.quantity) > 0);
-    } catch {
-      return [];
-    }
-  }
-
-  function saveCart() {
-    localStorage.setItem(CART_KEY, JSON.stringify(cart));
-    updateCartBadge();
-  }
-
-  function updateCartBadge() {
-    if (!els.cartCountBadge) return;
-    const totalQty = cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-    els.cartCountBadge.textContent = String(totalQty);
-  }
 
   function escapeHtml(value) {
     return String(value ?? '')
@@ -93,28 +68,18 @@
     return data;
   }
 
-  function addToCart(productId, qty = 1, openAfter = false) {
+  function buyNow(productId, qty = 1) {
     const pid = Number(productId);
     const product = productMap.get(pid);
     if (!product) return;
-    const existing = cart.find((i) => Number(i.productId) === pid);
-    if (existing) {
-      existing.quantity = Math.min(50, existing.quantity + qty);
-    } else {
-      cart.push({ productId: pid, quantity: Math.max(1, Math.min(50, qty)) });
-    }
+    activeOrderDraft = { productId: pid, quantity: Math.max(1, Math.min(50, qty)) };
     activeCheckoutResult = null;
-    saveCart();
-    if (openAfter) {
-      openCartDrawer();
-    } else {
-      showToast(`已将「${product.title}」加入购物袋`);
-    }
+    openCheckoutDrawer();
   }
 
-  function openCartDrawer() {
+  function openCheckoutDrawer() {
     if (!els.cartDrawer || !els.cartBackdrop) return;
-    renderCartDrawer();
+    renderCheckoutDrawer();
     els.cartBackdrop.hidden = false;
     els.cartDrawer.hidden = false;
   }
@@ -133,7 +98,7 @@
     els.cartDrawer.hidden = true;
   }
 
-  function renderCartDrawer() {
+  function renderCheckoutDrawer() {
     if (!els.cartDrawerBody) return;
 
     if (activeCheckoutResult) {
@@ -141,40 +106,30 @@
       return;
     }
 
-    if (cart.length === 0) {
+    const p = activeOrderDraft ? productMap.get(Number(activeOrderDraft.productId)) : null;
+    if (!p) {
       els.cartDrawerBody.innerHTML = `
         <div class="empty-state glass-card">
-          <p>购物袋还是空的，挑选您需要的 AI 会员或算力 Token 吧。</p>
+          <p>请先选择您要购买的商品。</p>
           <button type="button" class="btn-primary btn-sm" id="cartContinueBtn">继续浏览商品</button>
         </div>`;
       document.getElementById('cartContinueBtn')?.addEventListener('click', closeCartDrawer);
       return;
     }
 
-    let total = 0;
-    let hasDirectRecharge = false;
-    const itemsHtml = cart
-      .map((item) => {
-        const p = productMap.get(Number(item.productId));
-        if (!p) return '';
-        const sub = p.price_cny * item.quantity;
-        total += sub;
-        if (p.delivery_type === 'direct_recharge') hasDirectRecharge = true;
-        return `
-        <div class="cart-item">
-          <div class="cart-item-info">
-            <strong>${escapeHtml(p.title)}</strong>
-            <small>${formatCny(p.price_cny)} × ${item.quantity} = ${formatCny(sub)}</small>
-          </div>
-          <div class="cart-item-controls">
-            <button type="button" data-cart-dec="${p.id}" aria-label="减少">−</button>
-            <span>${item.quantity}</span>
-            <button type="button" data-cart-inc="${p.id}" aria-label="增加">+</button>
-            <button type="button" data-cart-del="${p.id}" aria-label="删除">✕</button>
-          </div>
-        </div>`;
-      })
-      .join('');
+    const total = p.price_cny * activeOrderDraft.quantity;
+    const itemsHtml = `
+      <div class="cart-item">
+        <div class="cart-item-info">
+          <strong>${escapeHtml(p.title)}</strong>
+          <small>${formatCny(p.price_cny)} × ${activeOrderDraft.quantity} = ${formatCny(total)}</small>
+        </div>
+        <div class="cart-item-controls">
+          <button type="button" id="draftQtyDec" aria-label="减少">−</button>
+          <span>${activeOrderDraft.quantity}</span>
+          <button type="button" id="draftQtyInc" aria-label="增加">+</button>
+        </div>
+      </div>`;
 
     const providersHtml = providers
       .map(
@@ -198,14 +153,6 @@
           <label for="checkoutEmail">接收通知与查单邮箱 *</label>
           <input id="checkoutEmail" type="email" required value="${escapeHtml(defaultEmail)}" placeholder="name@example.com" />
         </div>
-        ${
-          hasDirectRecharge
-            ? `<div class="form-field">
-                <label for="checkoutTarget">目标充值账号 / Gmail / OpenAI 邮箱 *</label>
-                <input id="checkoutTarget" type="text" required placeholder="请填写需要官方直充或加入家庭组的账号邮箱" />
-              </div>`
-            : ''
-        }
         <div class="form-field">
           <label for="checkoutPin">自定义 6 位查单安全码（可选，留空自动生成）</label>
           <input id="checkoutPin" type="text" maxlength="12" placeholder="例如：886622" />
@@ -222,36 +169,16 @@
         <button type="submit" class="btn-primary btn-block" id="submitOrderBtn">提交订单并获取收款码</button>
       </form>`;
 
-    els.cartDrawerBody.querySelectorAll('[data-cart-dec]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const pid = Number(btn.dataset.cartDec);
-        const entry = cart.find((i) => Number(i.productId) === pid);
-        if (!entry) return;
-        if (entry.quantity <= 1) cart = cart.filter((i) => Number(i.productId) !== pid);
-        else entry.quantity -= 1;
-        saveCart();
-        renderCartDrawer();
-      });
+    document.getElementById('draftQtyDec')?.addEventListener('click', () => {
+      if (!activeOrderDraft) return;
+      activeOrderDraft.quantity = Math.max(1, activeOrderDraft.quantity - 1);
+      renderCheckoutDrawer();
     });
 
-    els.cartDrawerBody.querySelectorAll('[data-cart-inc]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const pid = Number(btn.dataset.cartInc);
-        const entry = cart.find((i) => Number(i.productId) === pid);
-        if (!entry) return;
-        entry.quantity = Math.min(50, entry.quantity + 1);
-        saveCart();
-        renderCartDrawer();
-      });
-    });
-
-    els.cartDrawerBody.querySelectorAll('[data-cart-del]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const pid = Number(btn.dataset.cartDel);
-        cart = cart.filter((i) => Number(i.productId) !== pid);
-        saveCart();
-        renderCartDrawer();
-      });
+    document.getElementById('draftQtyInc')?.addEventListener('click', () => {
+      if (!activeOrderDraft) return;
+      activeOrderDraft.quantity = Math.min(50, activeOrderDraft.quantity + 1);
+      renderCheckoutDrawer();
     });
 
     els.cartDrawerBody.querySelectorAll('input[name="paymentProvider"]').forEach((radio) => {
@@ -274,9 +201,8 @@
 
       try {
         const payload = {
-          items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+          items: [{ productId: activeOrderDraft.productId, quantity: activeOrderDraft.quantity }],
           contactEmail: document.getElementById('checkoutEmail')?.value || '',
-          targetAccount: document.getElementById('checkoutTarget')?.value || '',
           lookupPin: document.getElementById('checkoutPin')?.value || '',
           paymentProvider: selectedProvider,
         };
@@ -284,8 +210,7 @@
           method: 'POST',
           body: JSON.stringify(payload),
         });
-        cart = [];
-        saveCart();
+        activeOrderDraft = null;
         activeCheckoutResult = res;
         renderCheckoutReceipt(res);
       } catch (err) {
@@ -534,7 +459,6 @@
   }
 
   // Global Header & Drawer Bindings
-  els.openCartBtn?.addEventListener('click', openCartDrawer);
   els.closeCartBtn?.addEventListener('click', closeCartDrawer);
   els.cartBackdrop?.addEventListener('click', closeCartDrawer);
   els.mobileMenuBtn?.addEventListener('click', () => {
@@ -643,18 +567,11 @@
 
   // Product Cards & Detail CTA bindings
   function bindProductButtons() {
-    document.querySelectorAll('.add-to-cart-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const qtyInput = btn.dataset.qtySource ? document.getElementById(btn.dataset.qtySource) : null;
-        const qty = qtyInput ? Math.max(1, Number.parseInt(qtyInput.value || '1', 10)) : 1;
-        addToCart(btn.dataset.productId, qty, false);
-      });
-    });
     document.querySelectorAll('.buy-now-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const qtyInput = btn.dataset.qtySource ? document.getElementById(btn.dataset.qtySource) : null;
         const qty = qtyInput ? Math.max(1, Number.parseInt(qtyInput.value || '1', 10)) : 1;
-        addToCart(btn.dataset.productId, qty, true);
+        buyNow(btn.dataset.productId, qty);
       });
     });
   }
@@ -770,13 +687,11 @@
       priceOriginal: document.getElementById('wsPriceOriginal'),
       stockBadge: document.getElementById('wsStockBadge'),
       sidebarEta: document.getElementById('wsSidebarEta'),
-      purchaseNote: document.getElementById('wsPurchaseNote'),
       totalCny: document.getElementById('wsTotalCny'),
       qtyInput: document.getElementById('wsQtyInput'),
       qtyMinus: document.getElementById('wsQtyMinus'),
       qtyPlus: document.getElementById('wsQtyPlus'),
       buyNowBtn: document.getElementById('wsBuyNowBtn'),
-      addToCartBtn: document.getElementById('wsAddToCartBtn'),
       specOptionList: document.getElementById('specOptionList'),
     };
 
@@ -850,7 +765,6 @@
         wsEls.stockBadge.innerHTML = `<span class="dot-emerald"></span>${isDirect ? '实时受理中' : `现货 ${p.stock} 件`}`;
       }
       if (wsEls.sidebarEta) wsEls.sidebarEta.textContent = eta;
-      if (wsEls.purchaseNote) wsEls.purchaseNote.textContent = p.purchase_note || p.summary;
 
       wsEls.specOptionList?.querySelectorAll('[data-spec-product-id]').forEach((card) => {
         const isCurrent = Number(card.dataset.specProductId) === Number(p.id);
@@ -907,10 +821,7 @@
     });
 
     wsEls.buyNowBtn?.addEventListener('click', () => {
-      addToCart(selectedProduct.id, getQty(), true);
-    });
-    wsEls.addToCartBtn?.addEventListener('click', () => {
-      addToCart(selectedProduct.id, getQty(), false);
+      buyNow(selectedProduct.id, getQty());
     });
   }
 
@@ -1185,7 +1096,6 @@
     });
   }
 
-  updateCartBadge();
   bindProductButtons();
   bindOrderCardActions();
 })();

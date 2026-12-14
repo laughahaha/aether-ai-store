@@ -154,11 +154,6 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
               </div>
             </div>
 
-            <div class="purchase-note-box">
-              <div class="purchase-note-title">购买说明</div>
-              <p id="wsPurchaseNote">${escapeHtml(current.purchase_note || current.summary)}</p>
-            </div>
-
             <div class="purchase-total-row">
               <span>应付总额</span>
               <strong id="wsTotalCny">${formatCny(current.price_cny)}</strong>
@@ -166,10 +161,7 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
 
             <div class="purchase-cta-stack">
               <button type="button" class="btn-primary btn-block" id="wsBuyNowBtn" data-product-id="${current.id}">
-                前往确认下单
-              </button>
-              <button type="button" class="btn-ghost btn-block" id="wsAddToCartBtn" data-product-id="${current.id}">
-                + 加入购物袋
+                立即购买
               </button>
             </div>
           </div>

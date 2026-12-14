@@ -81,14 +81,6 @@ export function renderLayout({
       </nav>
 
       <div class="header-actions">
-        <button type="button" class="btn-icon-pill" id="openCartBtn" aria-label="打开购物车">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18" aria-hidden="true">
-            <path d="M6 6h15l-1.5 9h-12z"/><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M6 6L5 3H2"/>
-          </svg>
-          <span class="hide-sm">购物车</span>
-          <span class="cart-badge" id="cartCountBadge">0</span>
-        </button>
-
         ${
           user
             ? `<div class="user-pill-wrap">
@@ -150,8 +142,8 @@ export function renderLayout({
       <div>
         <h4>安全与售后保障</h4>
         <ul class="footer-badges">
-          <li>官方微信经营收款码直付</li>
-          <li>付款后即时解锁专属售后通道</li>
+          <li>官方微信 / 支付宝扫码直付</li>
+          <li>售后客服 QQ：${escapeHtml(config.afterSalesQQ)}</li>
           <li>独立订单号与安全码追踪</li>
           <li>已接入 Turso 云端永久存储</li>
         </ul>
@@ -163,11 +155,11 @@ export function renderLayout({
     </div>
   </footer>
 
-  <!-- Cart & Checkout Slide-over Drawer -->
+  <!-- Direct Order & Payment Slide-over Drawer -->
   <div class="drawer-backdrop" id="cartBackdrop" hidden></div>
-  <aside class="drawer-panel" id="cartDrawer" aria-label="购物车与结算" hidden>
+  <aside class="drawer-panel" id="cartDrawer" aria-label="确认下单与付款" hidden>
     <div class="drawer-header">
-      <h3>购物车与极速结算</h3>
+      <h3>确认下单与付款</h3>
       <button type="button" class="icon-close" id="closeCartBtn" aria-label="关闭">✕</button>
     </div>
     <div class="drawer-body" id="cartDrawerBody"></div>
