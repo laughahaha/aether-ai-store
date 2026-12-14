@@ -100,7 +100,13 @@ async function runTests() {
   const userCookie = extractCookie(regRes);
   assert.ok(userCookie.includes('aether_sid='), 'Expected session cookie');
 
-  // 3. Create auto-delivery order (Muse 310亿Token, ￥18) & mock pay
+  // Verify WeChat Pay QR image & After-Sales QQ modal in SSR HTML
+  const qrImgRes = await fetch(`${baseUrl}/images/wechat-pay-qr.jpg`);
+  assert.equal(qrImgRes.status, 200);
+  assert.ok(homeHtml.includes('afterSalesModal'), 'Missing after-sales QQ modal');
+  assert.ok(homeHtml.includes('1625823652'), 'Missing after-sales QQ number');
+
+  // 3. Create real WeChat QR order (Muse 310亿Token, ￥18) & submit payment confirmation
   const productsRes = await fetch(`${baseUrl}/api/products`);
   const { products } = await productsRes.json();
   assert.equal(products.length, 13);
@@ -114,22 +120,32 @@ async function runTests() {
       items: [{ productId: muse31b.id, quantity: 2 }],
       contactEmail: 'buyer@test.local',
       lookupPin: '668899',
-      paymentProvider: 'mock',
+      paymentProvider: 'wechat_qr',
     }),
   });
   assert.equal(order1Res.status, 201);
   const order1Data = await order1Res.json();
   assert.equal(order1Data.order.total_cny, 36);
+  assert.equal(order1Data.order.status, 'pending');
+  assert.equal(order1Data.payment.qrImage, '/images/wechat-pay-qr.jpg');
 
-  const pay1Res = await fetch(`${baseUrl}/api/orders/${order1Data.order.order_no}/mock-pay`, {
+  const submitPayRes = await fetch(`${baseUrl}/api/orders/${order1Data.order.order_no}/submit-payment`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+    body: JSON.stringify({ paymentRef: '微信昵称Test' }),
+  });
+  assert.equal(submitPayRes.status, 200);
+  const submitPayData = await submitPayRes.json();
+  assert.equal(submitPayData.order.status, 'verifying');
+  assert.equal(submitPayData.afterSales.qq, '1625823652');
+
+  // Ensure disabled mock-pay returns 403 in production mode
+  const blockedMockRes = await fetch(`${baseUrl}/api/orders/${order1Data.order.order_no}/mock-pay`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: userCookie },
     body: JSON.stringify({}),
   });
-  assert.equal(pay1Res.status, 200);
-  const pay1Data = await pay1Res.json();
-  assert.equal(pay1Data.order.status, 'delivered');
-  assert.ok(pay1Data.order.delivery_content.includes('MUSE-'));
+  assert.equal(blockedMockRes.status, 403);
 
   // 4. Guest lookup by orderNo + lookupPin
   const lookupRes = await fetch(`${baseUrl}/api/orders/lookup`, {
@@ -141,14 +157,14 @@ async function runTests() {
   const lookupData = await lookupRes.json();
   assert.equal(lookupData.order.order_no, order1Data.order.order_no);
 
-  // 5. Direct recharge order requires targetAccount -> paid -> admin fulfill
+  // 5. Direct recharge order requires targetAccount -> submit-payment -> verifying -> admin fulfill
   const badDirectRes = await fetch(`${baseUrl}/api/orders`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       items: [{ productId: gptPlusDirect.id, quantity: 1 }],
       contactEmail: 'guest@test.local',
-      paymentProvider: 'mock',
+      paymentProvider: 'wechat_qr',
     }),
   });
   assert.equal(badDirectRes.status, 400);
@@ -161,19 +177,19 @@ async function runTests() {
       contactEmail: 'guest@test.local',
       targetAccount: 'myopenai@gmail.com',
       lookupPin: '123456',
-      paymentProvider: 'mock',
+      paymentProvider: 'wechat_qr',
     }),
   });
   assert.equal(directOrderRes.status, 201);
   const directOrder = (await directOrderRes.json()).order;
 
-  const payDirectRes = await fetch(`${baseUrl}/api/orders/${directOrder.order_no}/mock-pay`, {
+  const submitDirectRes = await fetch(`${baseUrl}/api/orders/${directOrder.order_no}/submit-payment`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ lookupPin: '123456' }),
+    body: JSON.stringify({ lookupPin: '123456', paymentRef: '已微信扫码' }),
   });
-  assert.equal(payDirectRes.status, 200);
-  assert.equal((await payDirectRes.json()).order.status, 'paid');
+  assert.equal(submitDirectRes.status, 200);
+  assert.equal((await submitDirectRes.json()).order.status, 'verifying');
 
   // 6. Admin login & fulfill
   const adminLoginRes = await fetch(`${baseUrl}/api/auth/login`, {

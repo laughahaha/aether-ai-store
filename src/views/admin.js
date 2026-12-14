@@ -46,7 +46,7 @@ export function renderAdminPage({ user, stats, orders, products, providers }) {
           <strong>${stats.totalOrders}</strong>
         </div>
         <div class="kpi-card glass-card">
-          <small>已付待发货</small>
+          <small>待核账 / 待发货</small>
           <strong class="kpi-highlight">${stats.pendingFulfillment}</strong>
         </div>
         <div class="kpi-card glass-card">
@@ -60,7 +60,8 @@ export function renderAdminPage({ user, stats, orders, products, providers }) {
           <h2>订单管理与发货处理</h2>
           <div class="filter-pills-mini" id="adminOrderFilter">
             <button type="button" class="mini-pill is-active" data-status-filter="all">全部订单</button>
-            <button type="button" class="mini-pill" data-status-filter="paid">待发货 (${stats.pendingFulfillment})</button>
+            <button type="button" class="mini-pill" data-status-filter="verifying">待核账发货</button>
+            <button type="button" class="mini-pill" data-status-filter="paid">已核实待发货</button>
             <button type="button" class="mini-pill" data-status-filter="pending">待支付</button>
             <button type="button" class="mini-pill" data-status-filter="delivered">已完成</button>
           </div>
@@ -98,6 +99,7 @@ export function renderAdminPage({ user, stats, orders, products, providers }) {
                           <td>
                             <div><strong>${formatCny(o.total_cny)}</strong></div>
                             <div class="cell-sub">${escapeHtml(o.contact_email)}</div>
+                            ${o.payment_trade_no ? `<div class="cell-sub">付款备注: ${escapeHtml(o.payment_trade_no)}</div>` : ''}
                           </td>
                           <td>
                             <span class="status-badge status-${escapeHtml(sm.tone)}">${escapeHtml(sm.label)}</span>
@@ -194,8 +196,9 @@ export function renderAdminPage({ user, stats, orders, products, providers }) {
           <div class="form-field">
             <label for="fulfillStatusSelect">更新订单状态</label>
             <select id="fulfillStatusSelect" name="status">
-              <option value="delivered">已完成发货 (delivered)</option>
-              <option value="paid">已支付待发货 (paid)</option>
+              <option value="delivered">确认已收款并完成发货 (delivered)</option>
+              <option value="paid">已核实收款 · 处理中 (paid)</option>
+              <option value="verifying">已提交付款待核账 (verifying)</option>
               <option value="pending">待支付 (pending)</option>
               <option value="refunded">已退款关闭 (refunded)</option>
             </select>

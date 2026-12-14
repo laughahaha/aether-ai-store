@@ -120,8 +120,9 @@ export function sendHtml(res, statusCode, html, extraHeaders = {}) {
 
 export function getStatusMeta(status) {
   const map = {
-    pending: { label: '待支付', tone: 'warning', desc: '订单已创建，等待完成支付' },
-    paid: { label: '已支付 · 待发货', tone: 'info', desc: '付款已确认，正在处理直充或配货' },
+    pending: { label: '待支付', tone: 'warning', desc: '订单已创建，请扫描微信收款码完成支付' },
+    verifying: { label: '已提交付款 · 待核账', tone: 'info', desc: '已提交付款信息，请添加售后 QQ：1625823652 核对发货' },
+    paid: { label: '已确认收款 · 发货中', tone: 'info', desc: '款项已核实，正在处理直充或配货' },
     delivered: { label: '已完成发货', tone: 'success', desc: '商品已交付，请查看下方交付内容' },
     refunded: { label: '已退款 / 关闭', tone: 'muted', desc: '订单已退款或关闭' },
   };

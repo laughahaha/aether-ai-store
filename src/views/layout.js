@@ -141,19 +141,19 @@ export function renderLayout({
       <div>
         <h4>服务中心</h4>
         <ul>
-          <li><a href="/orders">订单查询与卡密提取</a></li>
+          <li><a href="/orders">订单查询与交付中心</a></li>
           <li><a href="/auth">用户登录 / 注册</a></li>
           <li><a href="/admin">商家管理后台</a></li>
           <li><a href="/sitemap.xml">站点地图 Sitemap</a></li>
         </ul>
       </div>
       <div>
-        <h4>安全与接入保障</h4>
+        <h4>安全与售后保障</h4>
         <ul class="footer-badges">
-          <li>HTTPS / HMAC 会话加密</li>
-          <li>官方直充与独享成品分离</li>
-          <li>7×24 自动发卡 &amp; 订单追踪</li>
-          <li>预留支付宝 / 微信 / 易支付接口</li>
+          <li>官方微信经营收款码直付</li>
+          <li>售后客服 QQ：${escapeHtml(config.afterSalesQQ)}</li>
+          <li>独立订单号与安全码追踪</li>
+          <li>已接入 Turso 云端永久存储</li>
         </ul>
       </div>
     </div>
@@ -200,6 +200,32 @@ export function renderLayout({
         <div class="form-alert" id="authModalAlert" hidden></div>
         <button type="submit" class="btn-primary btn-block" id="authSubmitBtn">立即登录</button>
       </form>
+    </div>
+  </div>
+
+  <!-- After-Sales QQ Popup Modal -->
+  <div class="modal-backdrop" id="afterSalesModal" hidden>
+    <div class="modal-card glass-card after-sales-modal" role="dialog" aria-modal="true" aria-labelledby="afterSalesTitle">
+      <div class="modal-header">
+        <div class="after-sales-title-wrap">
+          <span class="after-sales-check" aria-hidden="true">✓</span>
+          <h3 id="afterSalesTitle">付款信息已提交 · 请添加售后发货</h3>
+        </div>
+        <button type="button" class="icon-close" id="closeAfterSalesBtn" aria-label="关闭">✕</button>
+      </div>
+      <p class="after-sales-desc">
+        感谢购买！为确保第一时间为您核实收款并完成发卡 / 官方直充，请立即添加下方售后客服 QQ，并发送您的订单号：
+      </p>
+      <div class="qq-highlight-box">
+        <span class="qq-label">售后客服 QQ</span>
+        <strong class="qq-number mono" id="afterSalesQqNumber">${escapeHtml(config.afterSalesQQ)}</strong>
+        <button type="button" class="btn-primary btn-sm" id="copyAfterSalesQqBtn" data-qq="${escapeHtml(config.afterSalesQQ)}">一键复制 QQ 号</button>
+      </div>
+      <div class="after-sales-order-meta" id="afterSalesOrderMeta"></div>
+      <div class="after-sales-actions">
+        <button type="button" class="btn-ghost btn-sm" id="copyAfterSalesOrderBtn">复制订单号</button>
+        <a href="/orders" class="btn-ghost btn-sm" id="afterSalesGoOrdersLink">前往订单中心查看</a>
+      </div>
     </div>
   </div>
 

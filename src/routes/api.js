@@ -8,10 +8,12 @@ import {
   hashPassword,
   verifyPassword,
 } from '../auth.js';
+import { config } from '../config.js';
 import { getOrderWithItems, listCategories, listProducts } from '../db.js';
 import {
   buildDemoDeliveryContent,
   createPaymentIntent,
+  getCheckoutProviders,
   PAYMENT_PROVIDERS,
   verifyWebhookSignature,
 } from '../payment.js';
@@ -181,7 +183,7 @@ export async function handleApiRoute(req, res, url, db) {
       const rawItems = Array.isArray(body.items) ? body.items : [];
       const contactEmail = String(body.contactEmail || (user ? user.email : '')).trim().toLowerCase();
       const targetAccount = String(body.targetAccount || '').trim();
-      const paymentProvider = String(body.paymentProvider || 'mock').trim();
+      const paymentProvider = String(body.paymentProvider || config.payment.defaultProvider).trim();
       const rawPin = String(body.lookupPin || '').trim();
       const lookupPin = rawPin || String(crypto.randomInt(100000, 999999));
 
@@ -191,8 +193,8 @@ export async function handleApiRoute(req, res, url, db) {
       if (!isValidEmail(contactEmail)) {
         return sendJson(res, 400, { ok: false, error: '请填写有效的接收通知邮箱' });
       }
-      if (!PAYMENT_PROVIDERS.some((p) => p.id === paymentProvider)) {
-        return sendJson(res, 400, { ok: false, error: '无效的支付方式' });
+      if (!getCheckoutProviders().some((p) => p.id === paymentProvider)) {
+        return sendJson(res, 400, { ok: false, error: '所选支付方式暂不可用' });
       }
 
       const normalizedItems = [];
@@ -280,8 +282,50 @@ export async function handleApiRoute(req, res, url, db) {
       });
     }
 
+    const submitPayMatch = pathname.match(/^\/api\/orders\/([A-Za-z0-9_-]+)\/submit-payment$/);
+    if (method === 'POST' && submitPayMatch) {
+      const orderNo = submitPayMatch[1];
+      const body = await readJsonBody(req);
+      const user = await getCurrentUser(db, req);
+      const order = await db.get('SELECT * FROM orders WHERE order_no = ?', [orderNo]);
+      if (!order) {
+        return sendJson(res, 404, { ok: false, error: '未找到该订单' });
+      }
+      const isOwner = user && order.user_id === user.id;
+      const pinMatches = body.lookupPin && String(body.lookupPin) === order.lookup_pin;
+      const emailMatches = body.contactEmail && String(body.contactEmail).trim().toLowerCase() === order.contact_email;
+      if (!isOwner && !pinMatches && !emailMatches) {
+        return sendJson(res, 403, { ok: false, error: '无权操作该订单，请提供正确的下单邮箱或查询码' });
+      }
+
+      if (order.status === 'pending') {
+        const payerNote = String(body.paymentRef || '').trim().slice(0, 80);
+        const tradeSummary = payerNote
+          ? `微信扫码 | ${payerNote}`
+          : order.payment_trade_no || `WXQR-${Date.now().toString(36).toUpperCase()}`;
+        await db.run(
+          `UPDATE orders
+           SET status = 'verifying',
+               payment_trade_no = ?,
+               paid_at = COALESCE(paid_at, datetime('now'))
+           WHERE id = ?`,
+          [tradeSummary, order.id]
+        );
+      }
+
+      const updated = await getOrderWithItems(db, await db.get('SELECT * FROM orders WHERE id = ?', [order.id]));
+      return sendJson(res, 200, {
+        ok: true,
+        order: updated,
+        afterSales: { qq: config.afterSalesQQ },
+      });
+    }
+
     const mockPayMatch = pathname.match(/^\/api\/orders\/([A-Za-z0-9_-]+)\/mock-pay$/);
     if (method === 'POST' && mockPayMatch) {
+      if (!config.payment.enableMock) {
+        return sendJson(res, 403, { ok: false, error: '已切换为真实微信扫码下单，请扫码后提交付款确认' });
+      }
       const orderNo = mockPayMatch[1];
       const body = await readJsonBody(req);
       const user = await getCurrentUser(db, req);
@@ -350,7 +394,7 @@ export async function handleApiRoute(req, res, url, db) {
       if (!admin) return;
       const revRow = await db.get("SELECT COALESCE(SUM(total_cny), 0) AS total FROM orders WHERE status IN ('paid', 'delivered')");
       const cntRow = await db.get('SELECT COUNT(*) AS cnt FROM orders');
-      const pendRow = await db.get("SELECT COUNT(*) AS cnt FROM orders WHERE status = 'paid'");
+      const pendRow = await db.get("SELECT COUNT(*) AS cnt FROM orders WHERE status IN ('verifying', 'paid')");
       const usersRow = await db.get('SELECT COUNT(*) AS cnt FROM users');
       const stats = {
         totalRevenue: Number(revRow?.total || 0),
@@ -377,7 +421,7 @@ export async function handleApiRoute(req, res, url, db) {
       const orderNo = fulfillMatch[1];
       const body = await readJsonBody(req);
       const targetStatus = String(body.status || 'delivered');
-      if (!['pending', 'paid', 'delivered', 'refunded'].includes(targetStatus)) {
+      if (!['pending', 'verifying', 'paid', 'delivered', 'refunded'].includes(targetStatus)) {
         return sendJson(res, 400, { ok: false, error: '无效的订单状态' });
       }
 
@@ -393,12 +437,12 @@ export async function handleApiRoute(req, res, url, db) {
         const items = await db.all('SELECT * FROM order_items WHERE order_id = ?', [order.id]);
         const targetInfo = order.target_account ? `\n充值目标账号: ${order.target_account}` : '';
         deliveryContent =
-          `【后台直充 / 交付回执】\n订单号: ${order.order_no}${targetInfo}\n` +
+          `【官方确认发货回执】\n订单号: ${order.order_no}${targetInfo}\n` +
           `已交付商品: ${items.map((i) => `${i.product_title} ×${i.quantity}`).join('、')}\n` +
-          `状态说明: 管理员已确认完成充值/发货，请登录目标账号验证权益。`;
+          `状态说明: 已核实收款并完成发货，如有疑问请联系售后 QQ：${config.afterSalesQQ}。`;
       }
 
-      if (order.status === 'pending' && (targetStatus === 'paid' || targetStatus === 'delivered')) {
+      if (['pending', 'verifying'].includes(order.status) && ['paid', 'delivered'].includes(targetStatus)) {
         const items = await db.all('SELECT * FROM order_items WHERE order_id = ?', [order.id]);
         for (const item of items) {
           await db.run('UPDATE products SET sold_count = sold_count + ? WHERE id = ?', [item.quantity, item.product_id]);

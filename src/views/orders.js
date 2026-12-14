@@ -1,3 +1,4 @@
+import { config } from '../config.js';
 import { escapeHtml, formatCny, formatDateTime, getStatusMeta } from '../utils.js';
 
 export function renderOrderCardHtml(order) {
@@ -36,9 +37,28 @@ export function renderOrderCardHtml(order) {
 
     ${
       order.status === 'pending'
-        ? `<div class="order-action-banner">
-            <span>该订单尚未完成支付，您可以点击右侧按钮完成模拟支付以触发发货流程。</span>
-            <button type="button" class="btn-primary btn-sm order-mock-pay-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}">模拟立即支付</button>
+        ? `<div class="order-qr-pay-box">
+            <img src="${escapeHtml(config.wechatQrImage)}" alt="微信支付收款码" class="order-qr-thumb" />
+            <div class="order-qr-info">
+              <strong>请使用微信扫码支付 ${formatCny(order.total_cny)}</strong>
+              <p>建议付款备注填写订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>，支付完成后点击下方按钮并添加售后 QQ：${escapeHtml(config.afterSalesQQ)}。</p>
+              <div class="order-qr-form-row">
+                <input type="text" class="inline-pay-ref-input" placeholder="选填：付款微信昵称或转账备注" />
+                <button type="button" class="btn-primary btn-sm order-submit-pay-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}" data-lookup-pin="${escapeHtml(order.lookup_pin || '')}">我已完成微信付款</button>
+              </div>
+            </div>
+          </div>`
+        : ''
+    }
+
+    ${
+      order.status === 'verifying'
+        ? `<div class="order-info-banner">
+            <div>
+              <strong>已提交付款信息（${escapeHtml(order.payment_trade_no || '微信扫码')}）</strong>
+              <div class="cell-sub">请添加售后客服 <strong>QQ：${escapeHtml(config.afterSalesQQ)}</strong> 并发送订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code> 核对发货。</div>
+            </div>
+            <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(config.afterSalesQQ)}">复制 QQ：${escapeHtml(config.afterSalesQQ)}</button>
           </div>`
         : ''
     }
@@ -46,7 +66,9 @@ export function renderOrderCardHtml(order) {
     ${
       order.status === 'paid'
         ? `<div class="order-info-banner">
-            付款已确认（交易流水：<code>${escapeHtml(order.payment_trade_no || '-')}</code>）。订单包含「官方直充 / 家庭组」项目，正在排队处理充值，管理员发货后此处将展示回执。
+            <div>
+              付款已核实（流水：<code>${escapeHtml(order.payment_trade_no || '-')}</code>）。正在为您加急处理发货，如需加急请联系售后 QQ：${escapeHtml(config.afterSalesQQ)}。
+            </div>
           </div>`
         : ''
     }

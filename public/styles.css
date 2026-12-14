@@ -2502,3 +2502,178 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ============================================================
+   Real WeChat QR Checkout & After-Sales QQ Modal
+   ============================================================ */
+
+.qr-checkout-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.qr-image-frame {
+  padding: 10px;
+  border-radius: 14px;
+  background: #ffffff;
+  width: min(240px, 100%);
+  margin: 0 auto;
+  box-shadow: 0 18px 40px -16px rgba(16, 185, 129, 0.45);
+}
+
+.qr-image-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.qr-hint-text {
+  margin: 4px 0 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.qq-inline-alert {
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.qq-inline-alert p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.order-qr-pay-box {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.order-qr-thumb {
+  width: 132px;
+  height: auto;
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+  flex-shrink: 0;
+}
+
+.order-qr-info {
+  flex: 1;
+  min-width: 220px;
+}
+
+.order-qr-info p {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.order-qr-form-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inline-pay-ref-input {
+  flex: 1;
+  min-width: 180px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(8, 10, 17, 0.85);
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.after-sales-modal {
+  max-width: 470px;
+}
+
+.after-sales-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.after-sales-check {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #052e16;
+  background: #34d399;
+}
+
+.after-sales-desc {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.qq-highlight-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.qq-label {
+  font-size: 12px;
+  color: #c7d2fe;
+}
+
+.qq-number {
+  font-size: 22px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 0.04em;
+}
+
+.after-sales-order-meta {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+.after-sales-order-meta span {
+  color: var(--text-muted);
+}
+
+.after-sales-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}

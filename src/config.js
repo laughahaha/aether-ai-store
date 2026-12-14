@@ -42,8 +42,11 @@ export const config = {
   sessionSecret: process.env.SESSION_SECRET || fallbackSecret,
   adminEmail: process.env.ADMIN_EMAIL || 'admin@aetherai.store',
   adminPassword: process.env.ADMIN_PASSWORD || 'Admin@2026!',
+  afterSalesQQ: process.env.AFTER_SALES_QQ || '1625823652',
+  wechatQrImage: '/images/wechat-pay-qr.jpg',
   payment: {
-    defaultProvider: process.env.PAYMENT_DEFAULT_PROVIDER || 'mock',
+    defaultProvider: process.env.PAYMENT_DEFAULT_PROVIDER || 'wechat_qr',
+    enableMock: process.env.ENABLE_MOCK_PAYMENT === 'true',
     alipay: {
       appId: process.env.ALIPAY_APP_ID || '',
       privateKey: process.env.ALIPAY_PRIVATE_KEY || '',

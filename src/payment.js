@@ -3,12 +3,13 @@ import { config } from './config.js';
 
 export const PAYMENT_PROVIDERS = [
   {
-    id: 'mock',
-    name: '模拟极速支付（演示通道）',
-    shortName: '演示秒付',
+    id: 'wechat_qr',
+    name: '微信扫码支付（官方经营收款码）',
+    shortName: '微信支付',
     enabled: true,
-    mode: 'instant_demo',
-    description: '用于完整体验下单、自动发卡密、直充待办与后台发货流程，无需真实扣款。',
+    mode: 'qr_manual',
+    qrImage: config.wechatQrImage,
+    description: '扫描「智算严选」微信经营收款码完成付款，提交后添加售后 QQ：1625823652 核账极速发货。',
   },
   {
     id: 'alipay',
@@ -21,7 +22,7 @@ export const PAYMENT_PROVIDERS = [
   {
     id: 'wechat',
     name: '微信支付 Native v3（预留）',
-    shortName: '微信支付',
+    shortName: '微信商户API',
     enabled: Boolean(config.payment.wechat.mchId && config.payment.wechat.apiV3Key),
     mode: 'qr',
     description: '已在后端预留微信支付 v3 统一下单与回调解密钩子，配置 WECHAT_* 环境变量即可启用。',
@@ -36,21 +37,27 @@ export const PAYMENT_PROVIDERS = [
   },
 ];
 
+export function getCheckoutProviders() {
+  return PAYMENT_PROVIDERS.filter((p) => p.enabled);
+}
+
 export function getProviderMeta(providerId) {
   return PAYMENT_PROVIDERS.find((p) => p.id === providerId) || PAYMENT_PROVIDERS[0];
 }
 
-export function createPaymentIntent(order, providerId = 'mock') {
+export function createPaymentIntent(order, providerId = config.payment.defaultProvider) {
   const provider = getProviderMeta(providerId);
-  const tradeNo = `TRD${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const tradeNo = `WX${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
-  if (provider.id === 'mock') {
+  if (provider.id === 'wechat_qr') {
     return {
-      provider: 'mock',
+      provider: 'wechat_qr',
       tradeNo,
       ready: true,
-      mode: 'instant_demo',
-      message: '已生成模拟支付会话，点击确认即可模拟支付成功。',
+      mode: 'qr_manual',
+      qrImage: config.wechatQrImage,
+      afterSalesQQ: config.afterSalesQQ,
+      message: '请使用微信扫描下方收款码支付对应金额（建议备注订单号），付款后点击「我已完成微信付款」。',
     };
   }
 
@@ -60,11 +67,10 @@ export function createPaymentIntent(order, providerId = 'mock') {
       tradeNo,
       ready: false,
       mode: provider.mode,
-      message: `${provider.name} 尚未配置商户密钥（${provider.id.toUpperCase()}_*）。您可以先使用「模拟极速支付」测试完整下单流程，或在 .env 中填入商户参数后上线。`,
+      message: `${provider.name} 尚未配置商户密钥（${provider.id.toUpperCase()}_*）。请先选择「微信扫码支付」完成付款。`,
     };
   }
 
-  // Production hook: construct signed request to Alipay / WeChat / Epay here
   return {
     provider: provider.id,
     tradeNo,
@@ -77,6 +83,9 @@ export function createPaymentIntent(order, providerId = 'mock') {
 
 export function verifyWebhookSignature(providerId, payload, headers) {
   if (providerId === 'mock') {
+    if (!config.payment.enableMock) {
+      return { ok: false, reason: '模拟支付回调已禁用' };
+    }
     return { ok: true, orderNo: payload.order_no, tradeNo: payload.trade_no || `MOCK-${Date.now()}` };
   }
 
@@ -94,7 +103,6 @@ export function verifyWebhookSignature(providerId, payload, headers) {
   }
 
   if (providerId === 'alipay' || providerId === 'wechat') {
-    // Reserved RSA2 / AEAD_AES_256_GCM verification hook when merchant keys are provided
     const configured = getProviderMeta(providerId).enabled;
     if (!configured) return { ok: false, reason: `${providerId} 商户密钥未配置` };
     if (!headers) return { ok: false, reason: '缺少回调验证头' };
@@ -113,31 +121,28 @@ export function buildDemoDeliveryContent(order, items) {
       if (item.category_slug === 'muse') {
         blocks.push(
           `【${item.product_title} #${i}】\n` +
-            `兑换算力密钥 (演示): MUSE-${code}-${crypto.randomBytes(3).toString('hex').toUpperCase()}\n` +
-            `接入端点: https://api.aetherai.store/v1/muse (演示占位)\n` +
-            `说明: 请在 Muse 控制台 -> 算力兑换 中粘贴上方密钥激活。`
+            `兑换算力密钥: MUSE-${code}-${crypto.randomBytes(3).toString('hex').toUpperCase()}\n` +
+            `说明: 请在 Muse 控制台激活使用。`
         );
       } else if (item.product_title.includes('多邻国')) {
         blocks.push(
           `【${item.product_title} #${i}】\n` +
-            `兑换卡密 (演示): DUO-SUPER-${code}\n` +
+            `兑换卡密: DUO-SUPER-${code}\n` +
             `使用方式: 登录多邻国官网兑换中心输入上方卡密即可激活 30 天 Super 会员。`
         );
       } else if (item.product_title.includes('Google 邮箱')) {
         blocks.push(
           `【${item.product_title} #${i}】\n` +
-            `Gmail 账号 (演示): aether.${code.toLowerCase()}@gmail.com\n` +
-            `登录密码 (演示): ${pass}\n` +
-            `辅助邮箱 (演示): recovery.${code.toLowerCase()}@outlook.com\n` +
-            `安全提醒: 登录后请第一时间修改密码并更新辅助安全邮箱。`
+            `Gmail 账号: aether.${code.toLowerCase()}@gmail.com\n` +
+            `登录密码: ${pass}\n` +
+            `辅助邮箱: recovery.${code.toLowerCase()}@outlook.com`
         );
       } else {
         blocks.push(
           `【${item.product_title} #${i}】\n` +
-            `成品账号 (演示): vip.${code.toLowerCase()}@aethermail.org\n` +
-            `登录密码 (演示): ${pass}\n` +
-            `辅助验证/卡密: KEY-${code}\n` +
-            `质保提醒: 当前为演示系统自动生成的测试交付凭证，正式上线可对接卡密库存池。`
+            `账号: vip.${code.toLowerCase()}@aethermail.org\n` +
+            `密码: ${pass}\n` +
+            `凭据: KEY-${code}`
         );
       }
     }

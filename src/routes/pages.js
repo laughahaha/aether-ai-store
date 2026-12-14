@@ -1,6 +1,7 @@
 import { getCurrentUser } from '../auth.js';
+import { config } from '../config.js';
 import { getProductBySlug, getOrderWithItems, listCategories, listProducts } from '../db.js';
-import { PAYMENT_PROVIDERS } from '../payment.js';
+import { getCheckoutProviders, PAYMENT_PROVIDERS } from '../payment.js';
 import { buildMetaTags, buildProductJsonLd, buildStoreJsonLd } from '../seo.js';
 import { sendHtml } from '../utils.js';
 import { renderAdminPage } from '../views/admin.js';
@@ -32,7 +33,12 @@ export async function handlePageRoute(req, res, url, db) {
       user,
       activeNav: 'home',
       categories,
-      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS },
+      bootData: {
+        products: allProducts,
+        providers: getCheckoutProviders(),
+        afterSalesQQ: config.afterSalesQQ,
+        wechatQrImage: config.wechatQrImage,
+      },
       content: renderHomePage({ categories, products: allProducts, initialQuery: query }),
     });
     return sendHtml(res, 200, html);
@@ -63,7 +69,13 @@ export async function handlePageRoute(req, res, url, db) {
       user,
       activeNav: cat.slug,
       categories,
-      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS, activeCategory: cat.slug },
+      bootData: {
+        products: allProducts,
+        providers: getCheckoutProviders(),
+        activeCategory: cat.slug,
+        afterSalesQQ: config.afterSalesQQ,
+        wechatQrImage: config.wechatQrImage,
+      },
       content: renderSeriesPage({
         category: cat,
         seriesProducts,
@@ -98,7 +110,13 @@ export async function handlePageRoute(req, res, url, db) {
       user,
       activeNav: product.category_slug,
       categories,
-      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS, activeCategory: product.category_slug },
+      bootData: {
+        products: allProducts,
+        providers: getCheckoutProviders(),
+        activeCategory: product.category_slug,
+        afterSalesQQ: config.afterSalesQQ,
+        wechatQrImage: config.wechatQrImage,
+      },
       content: renderSeriesPage({
         category: cat,
         seriesProducts,
@@ -127,7 +145,12 @@ export async function handlePageRoute(req, res, url, db) {
       user,
       activeNav: 'orders',
       categories,
-      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS },
+      bootData: {
+        products: allProducts,
+        providers: getCheckoutProviders(),
+        afterSalesQQ: config.afterSalesQQ,
+        wechatQrImage: config.wechatQrImage,
+      },
       content: renderOrdersPage({ user, myOrders, initialOrderNo }),
     });
     return sendHtml(res, 200, html);
@@ -147,7 +170,12 @@ export async function handlePageRoute(req, res, url, db) {
       user,
       activeNav: 'auth',
       categories,
-      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS },
+      bootData: {
+        products: allProducts,
+        providers: getCheckoutProviders(),
+        afterSalesQQ: config.afterSalesQQ,
+        wechatQrImage: config.wechatQrImage,
+      },
       content: renderAuthPage({ user, redirectTo }),
     });
     return sendHtml(res, 200, html);
@@ -160,7 +188,7 @@ export async function handlePageRoute(req, res, url, db) {
     if (user && user.role === 'admin') {
       const revRow = await db.get("SELECT COALESCE(SUM(total_cny), 0) AS total FROM orders WHERE status IN ('paid', 'delivered')");
       const cntRow = await db.get('SELECT COUNT(*) AS cnt FROM orders');
-      const pendRow = await db.get("SELECT COUNT(*) AS cnt FROM orders WHERE status = 'paid'");
+      const pendRow = await db.get("SELECT COUNT(*) AS cnt FROM orders WHERE status IN ('verifying', 'paid')");
       const usersRow = await db.get('SELECT COUNT(*) AS cnt FROM users');
       stats = {
         totalRevenue: Number(revRow?.total || 0),
@@ -182,7 +210,12 @@ export async function handlePageRoute(req, res, url, db) {
       user,
       activeNav: 'admin',
       categories,
-      bootData: { products: allProducts, providers: PAYMENT_PROVIDERS },
+      bootData: {
+        products: allProducts,
+        providers: getCheckoutProviders(),
+        afterSalesQQ: config.afterSalesQQ,
+        wechatQrImage: config.wechatQrImage,
+      },
       content: renderAdminPage({ user, stats, orders, products: allProducts, providers: PAYMENT_PROVIDERS }),
     });
     return sendHtml(res, 200, html);
