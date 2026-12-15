@@ -312,6 +312,73 @@ async function runTests() {
   });
   assert.equal(merchantOverviewRes.status, 200);
 
+  // Verify Admin Navigation Tabs & Order Delete + Product CRUD (Add / Edit / Sold-Out / Delete)
+  const adminPageHtml = await (await fetch(`${baseUrl}/admin?tab=products`, { headers: { Cookie: adminCookie } })).text();
+  assert.ok(adminPageHtml.includes('订单管理'));
+  assert.ok(adminPageHtml.includes('商品管理'));
+  assert.ok(adminPageHtml.includes('openAddProductBtn'));
+
+  // Create new product
+  const addProdRes = await fetch(`${baseUrl}/api/admin/products`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({
+      category_slug: 'muse',
+      title: '测试新品 50亿Token',
+      price_cny: 8,
+      stock: 20,
+      delivery_type: 'auto_card',
+      summary: '后台新增测试商品',
+      detailText: '第一条说明\n第二条说明',
+    }),
+  });
+  assert.equal(addProdRes.status, 201);
+  const newProd = (await addProdRes.json()).product;
+  assert.equal(newProd.title, '测试新品 50亿Token');
+
+  // Edit & mark sold out
+  const patchProdRes = await fetch(`${baseUrl}/api/admin/products/${newProd.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ title: '测试新品-已改名', price_cny: 9.5, stock: 0 }),
+  });
+  assert.equal(patchProdRes.status, 200);
+  const afterPatchProds = (await (await fetch(`${baseUrl}/api/products`)).json()).products;
+  const editedProd = afterPatchProds.find((p) => p.id === newProd.id);
+  assert.equal(editedProd.title, '测试新品-已改名');
+  assert.equal(editedProd.stock, 0);
+
+  // Delete newly added product (no orders)
+  const delNewProdRes = await fetch(`${baseUrl}/api/admin/products/${newProd.id}`, {
+    method: 'DELETE',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(delNewProdRes.status, 200);
+  const afterDelProds = (await (await fetch(`${baseUrl}/api/products`)).json()).products;
+  assert.ok(!afterDelProds.some((p) => p.id === newProd.id));
+
+  // Delete product that HAS historical orders (muse-token-31b) -> safely archived without breaking orders
+  const delOrderedProdRes = await fetch(`${baseUrl}/api/admin/products/${muse31b.id}`, {
+    method: 'DELETE',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(delOrderedProdRes.status, 200);
+  const afterArchiveProds = (await (await fetch(`${baseUrl}/api/products`)).json()).products;
+  assert.ok(!afterArchiveProds.some((p) => p.id === muse31b.id));
+
+  // Delete an order via Admin API -> lookup returns 404
+  const delOrderRes = await fetch(`${baseUrl}/api/admin/orders/${directOrder.order_no}`, {
+    method: 'DELETE',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(delOrderRes.status, 200);
+  const afterDelOrderLookup = await fetch(`${baseUrl}/api/orders/lookup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orderNo: directOrder.order_no, credential: '123456' }),
+  });
+  assert.equal(afterDelOrderLookup.status, 404);
+
   // 8. Verify default personal-QR mode (when QR_LISTENER_SECRET is unset): pending hides QQ, submit-payment reveals QQ in right drawer immediately
   const port2 = 3457;
   const baseUrl2 = `http://127.0.0.1:${port2}`;

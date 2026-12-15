@@ -1015,9 +1015,35 @@
   }
 
   // Admin Page Handlers
+  const adminTabOrders = document.getElementById('adminTabOrders');
+  const adminTabProducts = document.getElementById('adminTabProducts');
   const adminOrderFilter = document.getElementById('adminOrderFilter');
-  if (adminOrderFilter) {
-    adminOrderFilter.querySelectorAll('[data-status-filter]').forEach((btn) => {
+
+  if (adminTabOrders || adminTabProducts) {
+    function switchAdminTab(tab) {
+      const showProducts = tab === 'products';
+      if (adminTabOrders) adminTabOrders.hidden = showProducts;
+      if (adminTabProducts) adminTabProducts.hidden = !showProducts;
+      document.querySelectorAll('[data-admin-tab]').forEach((el) => {
+        el.classList.toggle('is-active', el.dataset.adminTab === tab);
+      });
+      try {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('tab', tab);
+        window.history.replaceState({}, '', nextUrl.toString());
+      } catch {
+        // ignore
+      }
+    }
+
+    document.querySelectorAll('[data-admin-tab]').forEach((tabEl) => {
+      tabEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        switchAdminTab(tabEl.dataset.adminTab);
+      });
+    });
+
+    adminOrderFilter?.querySelectorAll('[data-status-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const status = btn.dataset.statusFilter;
         adminOrderFilter.querySelectorAll('.mini-pill').forEach((b) => b.classList.remove('is-active'));
@@ -1045,8 +1071,24 @@
             method: 'POST',
             body: JSON.stringify({}),
           });
-          showToast('已确认收款，买家右侧面板将自动显示售后 QQ');
-          window.location.reload();
+          showToast('已确认收款');
+          window.location.href = '/admin?tab=orders';
+        } catch (err) {
+          showToast(err.message);
+          btn.disabled = false;
+        }
+      });
+    });
+
+    document.querySelectorAll('.delete-order-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const orderNo = btn.dataset.orderNo;
+        if (!window.confirm(`确定要永久删除订单 ${orderNo} 吗？删除后不可恢复。`)) return;
+        btn.disabled = true;
+        try {
+          await apiRequest(`/api/admin/orders/${encodeURIComponent(orderNo)}`, { method: 'DELETE' });
+          showToast(`订单 ${orderNo} 已删除`);
+          window.location.href = '/admin?tab=orders';
         } catch (err) {
           showToast(err.message);
           btn.disabled = false;
@@ -1090,7 +1132,7 @@
             adminNote: fulfillAdminNote?.value,
           }),
         });
-        window.location.reload();
+        window.location.href = '/admin?tab=orders';
       } catch (err) {
         if (fulfillAlert) {
           fulfillAlert.textContent = err.message;
@@ -1106,7 +1148,9 @@
       try {
         const res = await apiRequest('/api/admin/sync-xihu', { method: 'POST', body: JSON.stringify({}) });
         showToast(`核对完成：已检 ${res.summary.checkedCount} 个，变更 ${res.summary.updatedCount} 个`);
-        setTimeout(() => window.location.reload(), 600);
+        setTimeout(() => {
+          window.location.href = '/admin?tab=products';
+        }, 600);
       } catch (err) {
         showToast(err.message);
         btn.disabled = false;
@@ -1126,10 +1170,163 @@
             body: JSON.stringify({ price_cny: Number(price), stock: Number(stock) }),
           });
           showToast('商品价格与库存已更新');
+          window.location.href = '/admin?tab=products';
         } catch (err) {
           showToast(err.message);
         }
       });
+    });
+
+    document.querySelectorAll('.toggle-soldout-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pid = btn.dataset.productId;
+        const wasSoldOut = btn.dataset.isSoldout === '1';
+        const nextStock = wasSoldOut ? 50 : 0;
+        btn.disabled = true;
+        try {
+          await apiRequest(`/api/admin/products/${pid}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ stock: nextStock }),
+          });
+          showToast(wasSoldOut ? '已恢复商品有货状态（库存 50）' : '已将该商品设为售罄');
+          window.location.href = '/admin?tab=products';
+        } catch (err) {
+          showToast(err.message);
+          btn.disabled = false;
+        }
+      });
+    });
+
+    document.querySelectorAll('.delete-product-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pid = btn.dataset.productId;
+        const title = btn.dataset.productTitle || pid;
+        if (!window.confirm(`确定要删除商品「${title}」吗？删除后前台将不再展示。`)) return;
+        btn.disabled = true;
+        try {
+          await apiRequest(`/api/admin/products/${pid}`, { method: 'DELETE' });
+          showToast(`商品「${title}」已删除`);
+          window.location.href = '/admin?tab=products';
+        } catch (err) {
+          showToast(err.message);
+          btn.disabled = false;
+        }
+      });
+    });
+
+    // Add / Edit Product Modal
+    const adminProducts = Array.isArray(window.__ADMIN_PRODUCTS__) ? window.__ADMIN_PRODUCTS__ : [];
+    const adminProductMap = new Map(adminProducts.map((p) => [Number(p.id), p]));
+    const productModal = document.getElementById('productModal');
+    const productModalTitle = document.getElementById('productModalTitle');
+    const productModalAlert = document.getElementById('productModalAlert');
+    const pmFields = {
+      id: document.getElementById('pmProductId'),
+      category: document.getElementById('pmCategory'),
+      deliveryType: document.getElementById('pmDeliveryType'),
+      title: document.getElementById('pmTitle'),
+      shortLabel: document.getElementById('pmShortLabel'),
+      badge: document.getElementById('pmBadge'),
+      price: document.getElementById('pmPrice'),
+      origPrice: document.getElementById('pmOrigPrice'),
+      stock: document.getElementById('pmStock'),
+      eta: document.getElementById('pmEta'),
+      summary: document.getElementById('pmSummary'),
+      features: document.getElementById('pmFeatures'),
+      detail: document.getElementById('pmDetail'),
+    };
+
+    function openProductModal(product = null) {
+      if (!productModal) return;
+      if (productModalAlert) productModalAlert.hidden = true;
+      if (product) {
+        if (productModalTitle) productModalTitle.textContent = `编辑商品：${product.title}`;
+        pmFields.id.value = String(product.id);
+        pmFields.category.value = product.category_slug;
+        pmFields.deliveryType.value = product.delivery_type;
+        pmFields.title.value = product.title;
+        pmFields.shortLabel.value = product.short_spec_label || '';
+        pmFields.badge.value = product.badge || '';
+        pmFields.price.value = String(product.price_cny);
+        pmFields.origPrice.value = String(product.original_price_cny || 0);
+        pmFields.stock.value = String(product.stock);
+        pmFields.eta.value = product.eta_text || '';
+        pmFields.summary.value = product.summary || '';
+        pmFields.features.value = (product.features || []).join('\n');
+        const allLines = (product.detail_sections || []).flatMap((sec) => sec.items || []);
+        pmFields.detail.value = allLines.join('\n');
+      } else {
+        if (productModalTitle) productModalTitle.textContent = '新增商品';
+        pmFields.id.value = '';
+        pmFields.category.value = 'gemini';
+        pmFields.deliveryType.value = 'auto_card';
+        pmFields.title.value = '';
+        pmFields.shortLabel.value = '';
+        pmFields.badge.value = '';
+        pmFields.price.value = '';
+        pmFields.origPrice.value = '0';
+        pmFields.stock.value = '50';
+        pmFields.eta.value = '付款后自动发货';
+        pmFields.summary.value = '';
+        pmFields.features.value = '';
+        pmFields.detail.value = '';
+      }
+      productModal.hidden = false;
+    }
+
+    document.getElementById('openAddProductBtn')?.addEventListener('click', () => openProductModal(null));
+    document.querySelectorAll('.edit-product-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = adminProductMap.get(Number(btn.dataset.productId));
+        if (p) openProductModal(p);
+      });
+    });
+    document.getElementById('closeProductModalBtn')?.addEventListener('click', () => {
+      if (productModal) productModal.hidden = true;
+    });
+    productModal?.addEventListener('click', (e) => {
+      if (e.target === productModal) productModal.hidden = true;
+    });
+
+    document.getElementById('productForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (productModalAlert) productModalAlert.hidden = true;
+      const pid = pmFields.id.value.trim();
+      const payload = {
+        category_slug: pmFields.category.value,
+        delivery_type: pmFields.deliveryType.value,
+        title: pmFields.title.value,
+        short_spec_label: pmFields.shortLabel.value,
+        badge: pmFields.badge.value,
+        price_cny: Number(pmFields.price.value),
+        original_price_cny: Number(pmFields.origPrice.value || 0),
+        stock: Number.parseInt(pmFields.stock.value || '0', 10),
+        eta_text: pmFields.eta.value,
+        summary: pmFields.summary.value,
+        featuresText: pmFields.features.value,
+        detailText: pmFields.detail.value,
+      };
+      try {
+        if (pid) {
+          await apiRequest(`/api/admin/products/${pid}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          });
+          showToast('商品信息已保存');
+        } else {
+          await apiRequest('/api/admin/products', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          showToast('新商品已创建并上架');
+        }
+        window.location.href = '/admin?tab=products';
+      } catch (err) {
+        if (productModalAlert) {
+          productModalAlert.textContent = err.message;
+          productModalAlert.hidden = false;
+        }
+      }
     });
   }
 

@@ -190,7 +190,8 @@ export async function handlePageRoute(req, res, url, db) {
   }
 
   if (pathname === '/admin') {
-    const allProducts = await listProducts(db, { includeInactive: true });
+    const allProducts = await listProducts(db);
+    const activeTab = url.searchParams.get('tab') === 'products' ? 'products' : 'orders';
     let stats = { totalRevenue: 0, totalOrders: 0, pendingFulfillment: 0, totalUsers: 0 };
     let orders = [];
     if (user && user.role === 'admin') {
@@ -226,7 +227,7 @@ export async function handlePageRoute(req, res, url, db) {
         alipayQrImage: config.alipayQrImage,
         qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
-      content: renderAdminPage({ user, stats, orders, products: allProducts, providers: PAYMENT_PROVIDERS, syncStatus }),
+      content: renderAdminPage({ user, stats, orders, products: allProducts, categories, providers: PAYMENT_PROVIDERS, syncStatus, activeTab }),
     });
     return sendHtml(res, 200, html);
   }

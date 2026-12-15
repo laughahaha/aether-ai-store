@@ -1,7 +1,16 @@
 import { config } from '../config.js';
-import { escapeHtml, formatCny, formatDateTime, getStatusMeta } from '../utils.js';
+import { escapeHtml, formatCny, formatDateTime, getStatusMeta, safeJsonForScript } from '../utils.js';
 
-export function renderAdminPage({ user, stats, orders, products, providers, syncStatus = null }) {
+export function renderAdminPage({
+  user,
+  stats,
+  orders,
+  products,
+  categories = [],
+  providers,
+  syncStatus = null,
+  activeTab = 'orders',
+}) {
   if (!user || user.role !== 'admin') {
     return `
     <section class="admin-section">
@@ -28,13 +37,16 @@ export function renderAdminPage({ user, stats, orders, products, providers, sync
     </section>`;
   }
 
+  const isProductsTab = activeTab === 'products';
+  const soldOutCount = products.filter((p) => Number(p.stock) <= 0).length;
+
   return `
   <section class="admin-section">
     <div class="container">
       <div class="page-head">
         <span class="section-eyebrow">ADMINISTRATION</span>
-        <h1>订单发货与商品运营后台</h1>
-        <p>实时处理「官方直充 / 家庭组」待发货订单、管理 ${products.length} 款 SKU 库存价格，以及查看支付网关适配器接入状态。</p>
+        <h1>商家管理后台</h1>
+        <p>集中管理全站订单核账发货与 ${products.length} 款在售商品的增删改及售罄状态。</p>
       </div>
 
       <div class="kpi-grid">
@@ -51,167 +63,211 @@ export function renderAdminPage({ user, stats, orders, products, providers, sync
           <strong class="kpi-highlight">${stats.pendingFulfillment}</strong>
         </div>
         <div class="kpi-card glass-card">
-          <small>注册用户数</small>
-          <strong>${stats.totalUsers}</strong>
+          <small>在售商品 / 已售罄</small>
+          <strong>${products.length} <small style="display:inline;font-size:13px;color:#fda4af;">(售罄 ${soldOutCount})</small></strong>
         </div>
       </div>
 
-      <div class="admin-panel glass-card">
-        <div class="admin-panel-head">
-          <h2>订单管理与发货处理</h2>
-          <div class="filter-pills-mini" id="adminOrderFilter">
-            <button type="button" class="mini-pill is-active" data-status-filter="all">全部订单</button>
-            <button type="button" class="mini-pill" data-status-filter="verifying">待核账发货</button>
-            <button type="button" class="mini-pill" data-status-filter="paid">已核实待发货</button>
-            <button type="button" class="mini-pill" data-status-filter="pending">待支付</button>
-            <button type="button" class="mini-pill" data-status-filter="delivered">已完成</button>
-          </div>
-        </div>
+      <!-- Admin Navigation Bar -->
+      <nav class="admin-nav-tabs glass-card" aria-label="后台功能导航">
+        <a
+          href="/admin?tab=orders"
+          class="admin-nav-btn ${!isProductsTab ? 'is-active' : ''}"
+          data-admin-tab="orders"
+        >
+          <span>订单管理</span>
+          <span class="pill-count">${orders.length}</span>
+        </a>
+        <a
+          href="/admin?tab=products"
+          class="admin-nav-btn ${isProductsTab ? 'is-active' : ''}"
+          data-admin-tab="products"
+        >
+          <span>商品管理</span>
+          <span class="pill-count">${products.length}</span>
+        </a>
+      </nav>
 
-        <div class="table-wrap">
-          <table class="admin-table" id="adminOrdersTable">
-            <thead>
-              <tr>
-                <th>订单号 / 时间</th>
-                <th>商品与目标账号</th>
-                <th>金额 / 联系邮箱</th>
-                <th>状态</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${
-                orders.length === 0
-                  ? '<tr><td colspan="5" class="table-empty">暂无订单记录</td></tr>'
-                  : orders
-                      .map((o) => {
-                        const sm = getStatusMeta(o.status);
-                        const itemSummary = (o.items || []).map((i) => `${i.product_title} ×${i.quantity}`).join('；');
-                        return `
-                        <tr data-order-status="${escapeHtml(o.status)}">
-                          <td>
-                            <div class="mono"><strong>${escapeHtml(o.order_no)}</strong></div>
-                            <div class="cell-sub">${escapeHtml(formatDateTime(o.created_at))}</div>
-                          </td>
-                          <td>
-                            <div>${escapeHtml(itemSummary)}</div>
-                            ${o.target_account ? `<div class="cell-sub">直充账号: <code>${escapeHtml(o.target_account)}</code></div>` : ''}
-                          </td>
-                          <td>
-                            <div><strong>${formatCny(o.total_cny)}</strong></div>
-                            <div class="cell-sub">${escapeHtml(o.contact_email)}</div>
-                            ${o.payment_trade_no ? `<div class="cell-sub">付款备注: ${escapeHtml(o.payment_trade_no)}</div>` : ''}
-                          </td>
-                          <td>
-                            <span class="status-badge status-${escapeHtml(sm.tone)}">${escapeHtml(sm.label)}</span>
-                          </td>
-                          <td>
-                            <div class="table-actions">
-                              ${
-                                o.status === 'pending' || o.status === 'verifying'
-                                  ? `<button type="button" class="btn-ghost btn-xs confirm-paid-btn" data-order-no="${escapeHtml(o.order_no)}">确认收款</button>`
-                                  : ''
-                              }
-                              <button
-                                type="button"
-                                class="btn-primary btn-xs open-fulfill-btn"
-                                data-order-no="${escapeHtml(o.order_no)}"
-                                data-status="${escapeHtml(o.status)}"
-                                data-delivery="${escapeHtml(o.delivery_content || '')}"
-                                data-note="${escapeHtml(o.admin_note || '')}"
-                                data-target="${escapeHtml(o.target_account || '')}"
-                              >处理 / 发货</button>
-                            </div>
-                          </td>
-                        </tr>`;
-                      })
-                      .join('')
-              }
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="admin-panel glass-card">
-        <div class="admin-panel-head">
-          <h2>商品价格与库存管理</h2>
-          <span class="cell-sub">修改后即时同步前台页面与搜索引擎结构化报价</span>
-        </div>
-        <div class="table-wrap">
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th>分类</th>
-                <th>商品名称</th>
-                <th>交付模式</th>
-                <th>售价 (￥)</th>
-                <th>库存</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${products
-                .map(
-                  (p) => `
-              <tr data-product-row="${p.id}">
-                <td>${escapeHtml(p.category_name)}</td>
-                <td><strong>${escapeHtml(p.title)}</strong></td>
-                <td>${p.delivery_type === 'direct_recharge' ? '官方直充/家庭组' : '自动发卡'}</td>
-                <td><input type="number" step="0.01" min="0.01" class="inline-input price-input" value="${p.price_cny}" /></td>
-                <td><input type="number" step="1" min="0" class="inline-input stock-input" value="${p.stock}" /></td>
-                <td><button type="button" class="btn-ghost btn-xs save-product-btn" data-product-id="${p.id}">保存</button></td>
-              </tr>`
-                )
-                .join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="admin-panel glass-card">
-        <div class="admin-panel-head">
-          <div>
-            <h2>XIHU 每日 00:00 / 12:00 自动库存核对</h2>
-            <span class="cell-sub">自动抓取 https://xihu.chat/ 实时库存，缺货商品自动标注「售罄」并拦截下单</span>
-          </div>
-          <button type="button" class="btn-primary btn-sm" id="adminSyncXihuBtn">立即核对 XIHU 库存</button>
-        </div>
-        <div class="order-info-banner" style="margin-top:0;">
-          <div>
-            ${
-              syncStatus
-                ? `<strong>上次核对时段：${escapeHtml(syncStatus.slot || '-')}（${escapeHtml(formatDateTime(syncStatus.lastRunAt))}）</strong>
-                   <div class="cell-sub">核查规格：${syncStatus.checkedCount || 0} 个 · 本次变更：${syncStatus.updatedCount || 0} 个 · 当前售罄 SKU：${escapeHtml((syncStatus.soldOutSlugs || []).join('、') || '无')}</div>`
-                : '<strong>尚未执行过自动核对（将在 00:00 / 12:00 北京时间自动运行，或点击右侧按钮立即核对）</strong>'
-            }
-          </div>
-        </div>
-      </div>
-
-      <div class="admin-panel glass-card">
-        <div class="admin-panel-head">
-          <h2>自动核账监听 &amp; 支付网关状态</h2>
-          <span class="cell-sub">监听接口：/api/payments/notify/qr-listener</span>
-        </div>
-        <div class="order-info-banner" style="margin-top:0;margin-bottom:14px;">
-          <div>
-            <strong>个人收款码自动核查状态：${config.qrListenerSecret ? '已开启自动监听验签' : '未配置 QR_LISTENER_SECRET（当前由后台手动点击「确认收款」）'}</strong>
-            <div class="cell-sub">手机端收款监控软件（如 VMQ / Tasker / 通知监听）将收款金额与备注 POST 至 <code class="inline-code">${escapeHtml(config.siteUrl)}/api/payments/notify/qr-listener</code>（携带请求头 <code class="inline-code">x-listener-secret</code>），系统即可自动核查到账并在买家右侧面板弹出售后 QQ。</div>
-          </div>
-        </div>
-        <div class="provider-grid">
-          ${providers
-            .map(
-              (pv) => `
-          <div class="provider-card">
-            <div class="provider-top">
-              <strong>${escapeHtml(pv.name)}</strong>
-              <span class="status-badge ${pv.enabled ? 'status-success' : 'status-muted'}">${pv.enabled ? '已启用' : '待配置密钥'}</span>
+      <!-- Tab 1: Orders Management -->
+      <div id="adminTabOrders" ${isProductsTab ? 'hidden' : ''}>
+        <div class="admin-panel glass-card">
+          <div class="admin-panel-head">
+            <h2>订单管理与发货处理</h2>
+            <div class="filter-pills-mini" id="adminOrderFilter">
+              <button type="button" class="mini-pill is-active" data-status-filter="all">全部订单</button>
+              <button type="button" class="mini-pill" data-status-filter="verifying">待核账发货</button>
+              <button type="button" class="mini-pill" data-status-filter="paid">已核实待发货</button>
+              <button type="button" class="mini-pill" data-status-filter="pending">待支付</button>
+              <button type="button" class="mini-pill" data-status-filter="delivered">已完成</button>
             </div>
-            <p>${escapeHtml(pv.description)}</p>
-          </div>`
-            )
-            .join('')}
+          </div>
+
+          <div class="table-wrap">
+            <table class="admin-table" id="adminOrdersTable">
+              <thead>
+                <tr>
+                  <th>订单号 / 时间</th>
+                  <th>商品详情</th>
+                  <th>金额 / 联系邮箱</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${
+                  orders.length === 0
+                    ? '<tr><td colspan="5" class="table-empty">暂无订单记录</td></tr>'
+                    : orders
+                        .map((o) => {
+                          const sm = getStatusMeta(o.status);
+                          const itemSummary = (o.items || []).map((i) => `${i.product_title} ×${i.quantity}`).join('；');
+                          return `
+                          <tr data-order-status="${escapeHtml(o.status)}" data-order-row="${escapeHtml(o.order_no)}">
+                            <td>
+                              <div class="mono"><strong>${escapeHtml(o.order_no)}</strong></div>
+                              <div class="cell-sub">${escapeHtml(formatDateTime(o.created_at))}</div>
+                            </td>
+                            <td>
+                              <div>${escapeHtml(itemSummary)}</div>
+                              ${o.target_account ? `<div class="cell-sub">备注账号: <code>${escapeHtml(o.target_account)}</code></div>` : ''}
+                            </td>
+                            <td>
+                              <div><strong>${formatCny(o.total_cny)}</strong></div>
+                              <div class="cell-sub">${escapeHtml(o.contact_email)}</div>
+                              ${o.payment_trade_no ? `<div class="cell-sub">付款备注: ${escapeHtml(o.payment_trade_no)}</div>` : ''}
+                            </td>
+                            <td>
+                              <span class="status-badge status-${escapeHtml(sm.tone)}">${escapeHtml(sm.label)}</span>
+                            </td>
+                            <td>
+                              <div class="table-actions">
+                                ${
+                                  o.status === 'pending' || o.status === 'verifying'
+                                    ? `<button type="button" class="btn-ghost btn-xs confirm-paid-btn" data-order-no="${escapeHtml(o.order_no)}">确认收款</button>`
+                                    : ''
+                                }
+                                <button
+                                  type="button"
+                                  class="btn-primary btn-xs open-fulfill-btn"
+                                  data-order-no="${escapeHtml(o.order_no)}"
+                                  data-status="${escapeHtml(o.status)}"
+                                  data-delivery="${escapeHtml(o.delivery_content || '')}"
+                                  data-note="${escapeHtml(o.admin_note || '')}"
+                                  data-target="${escapeHtml(o.target_account || '')}"
+                                >处理 / 发货</button>
+                                <button
+                                  type="button"
+                                  class="btn-danger btn-xs delete-order-btn"
+                                  data-order-no="${escapeHtml(o.order_no)}"
+                                >删除</button>
+                              </div>
+                            </td>
+                          </tr>`;
+                        })
+                        .join('')
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="admin-panel glass-card">
+          <div class="admin-panel-head">
+            <h2>自动核账监听 &amp; 支付网关状态</h2>
+            <span class="cell-sub">监听接口：/api/payments/notify/qr-listener</span>
+          </div>
+          <div class="order-info-banner" style="margin-top:0;margin-bottom:14px;">
+            <div>
+              <strong>个人收款码自动核查状态：${config.qrListenerSecret ? '已开启自动监听验签' : '未配置 QR_LISTENER_SECRET（当前由后台手动点击「确认收款」）'}</strong>
+              <div class="cell-sub">手机端收款监控软件将收款金额与备注 POST 至 <code class="inline-code">${escapeHtml(config.siteUrl)}/api/payments/notify/qr-listener</code>（携带请求头 <code class="inline-code">x-listener-secret</code>），即可自动核查到账。</div>
+            </div>
+          </div>
+          <div class="provider-grid">
+            ${providers
+              .map(
+                (pv) => `
+            <div class="provider-card">
+              <div class="provider-top">
+                <strong>${escapeHtml(pv.name)}</strong>
+                <span class="status-badge ${pv.enabled ? 'status-success' : 'status-muted'}">${pv.enabled ? '已启用' : '待配置密钥'}</span>
+              </div>
+              <p>${escapeHtml(pv.description || '已启用扫码收款通道')}</p>
+            </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Products Management -->
+      <div id="adminTabProducts" ${!isProductsTab ? 'hidden' : ''}>
+        <div class="admin-panel glass-card">
+          <div class="admin-panel-head">
+            <div>
+              <h2>商品管理（新增 / 修改 / 售罄 / 删除）</h2>
+              <span class="cell-sub">修改后即时同步前台页面、规格切换列表与搜索引擎结构化报价</span>
+            </div>
+            <div class="table-actions">
+              <button type="button" class="btn-ghost btn-sm" id="adminSyncXihuBtn">立即核对 XIHU 库存</button>
+              <button type="button" class="btn-primary btn-sm" id="openAddProductBtn">+ 新增商品</button>
+            </div>
+          </div>
+
+          <div class="order-info-banner" style="margin-top:0;margin-bottom:16px;">
+            <div>
+              ${
+                syncStatus
+                  ? `<strong>XIHU 每日 00:00 / 12:00 自动核对 · 上次时段：${escapeHtml(syncStatus.slot || '-')}（${escapeHtml(formatDateTime(syncStatus.lastRunAt))}）</strong>
+                     <div class="cell-sub">核查规格：${syncStatus.checkedCount || 0} 个 · 本次变更：${syncStatus.updatedCount || 0} 个 · 当前售罄：${escapeHtml((syncStatus.soldOutSlugs || []).join('、') || '无')}</div>`
+                  : '<strong>XIHU 每日 00:00 / 12:00 自动核对（尚未记录核对历史，可点击上方按钮立即核对）</strong>'
+              }
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="admin-table" id="adminProductsTable">
+              <thead>
+                <tr>
+                  <th>系列</th>
+                  <th>商品名称</th>
+                  <th>交付模式</th>
+                  <th>售价 (￥)</th>
+                  <th>库存</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${products
+                  .map((p) => {
+                    const isSoldOut = Number(p.stock) <= 0;
+                    return `
+                <tr data-product-row="${p.id}">
+                  <td>${escapeHtml(p.category_name)}</td>
+                  <td>
+                    <strong>${escapeHtml(p.title)}</strong>
+                    ${p.badge ? `<div class="cell-sub">${escapeHtml(p.badge)}</div>` : ''}
+                  </td>
+                  <td>${p.delivery_type === 'direct_recharge' ? '官方直充/家庭组' : '自动发卡'}</td>
+                  <td><input type="number" step="0.01" min="0.01" class="inline-input price-input" value="${p.price_cny}" /></td>
+                  <td><input type="number" step="1" min="0" class="inline-input stock-input" value="${p.stock}" /></td>
+                  <td>
+                    <span class="status-badge ${isSoldOut ? 'status-danger' : 'status-success'}">${isSoldOut ? '售罄' : '有货'}</span>
+                  </td>
+                  <td>
+                    <div class="table-actions">
+                      <button type="button" class="btn-ghost btn-xs save-product-btn" data-product-id="${p.id}">保存</button>
+                      <button type="button" class="btn-primary btn-xs edit-product-btn" data-product-id="${p.id}">编辑</button>
+                      <button type="button" class="btn-ghost btn-xs toggle-soldout-btn" data-product-id="${p.id}" data-is-soldout="${isSoldOut ? '1' : '0'}">${isSoldOut ? '恢复有货' : '一键售罄'}</button>
+                      <button type="button" class="btn-danger btn-xs delete-product-btn" data-product-id="${p.id}" data-product-title="${escapeHtml(p.title)}">删除</button>
+                    </div>
+                  </td>
+                </tr>`;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -241,12 +297,87 @@ export function renderAdminPage({ user, stats, orders, products, providers, sync
           </div>
           <div class="form-field">
             <label for="fulfillAdminNote">内部备注（仅后台可见）</label>
-            <input id="fulfillAdminNote" type="text" placeholder="例如：已通过美区卡完成代充" />
+            <input id="fulfillAdminNote" type="text" placeholder="例如：已通过微信核对到账并直充" />
           </div>
           <div class="form-alert" id="fulfillAlert" hidden></div>
           <button type="submit" class="btn-primary btn-block">保存并更新订单</button>
         </form>
       </div>
     </div>
-  </section>`;
+
+    <!-- Admin Add / Edit Product Modal -->
+    <div class="modal-backdrop" id="productModal" hidden>
+      <div class="modal-card glass-card product-modal" role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h3 id="productModalTitle">新增商品</h3>
+          <button type="button" class="icon-close" id="closeProductModalBtn">✕</button>
+        </div>
+        <form id="productForm" class="stack-form">
+          <input type="hidden" id="pmProductId" value="" />
+          <div class="modal-grid-2">
+            <div class="form-field">
+              <label for="pmCategory">所属系列 *</label>
+              <select id="pmCategory" required>
+                ${categories.map((c) => `<option value="${escapeHtml(c.slug)}">${escapeHtml(c.name)}系列</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="pmDeliveryType">交付模式 *</label>
+              <select id="pmDeliveryType" required>
+                <option value="auto_card">自动发卡 / 成品号</option>
+                <option value="direct_recharge">官方直充 / 家庭组</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="pmTitle">商品名称 *</label>
+            <input id="pmTitle" type="text" required maxlength="120" placeholder="例如：【成品号】Claude Pro 1个月" />
+          </div>
+          <div class="modal-grid-2">
+            <div class="form-field">
+              <label for="pmShortLabel">规格短标签（首页展示用）</label>
+              <input id="pmShortLabel" type="text" placeholder="例如：Pro 1个月" />
+            </div>
+            <div class="form-field">
+              <label for="pmBadge">角标（可选）</label>
+              <input id="pmBadge" type="text" placeholder="例如：限时特惠 / 热销" />
+            </div>
+          </div>
+          <div class="modal-grid-3">
+            <div class="form-field">
+              <label for="pmPrice">售价 (￥) *</label>
+              <input id="pmPrice" type="number" step="0.01" min="0.01" required />
+            </div>
+            <div class="form-field">
+              <label for="pmOrigPrice">原价划线价 (￥，0 为不显示)</label>
+              <input id="pmOrigPrice" type="number" step="0.01" min="0" value="0" />
+            </div>
+            <div class="form-field">
+              <label for="pmStock">库存（0 即标注售罄）*</label>
+              <input id="pmStock" type="number" step="1" min="0" required value="50" />
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="pmEta">预计时效</label>
+            <input id="pmEta" type="text" placeholder="例如：付款后自动发货 / 通常 5~15 分钟完成" />
+          </div>
+          <div class="form-field">
+            <label for="pmSummary">商品简介 *</label>
+            <textarea id="pmSummary" rows="2" required placeholder="简短描述产品权益与适用范围..."></textarea>
+          </div>
+          <div class="form-field">
+            <label for="pmFeatures">权益标签（每行一条，最多建议 3 条）</label>
+            <textarea id="pmFeatures" rows="2" placeholder="独享账号&#10;质保 30 天"></textarea>
+          </div>
+          <div class="form-field">
+            <label for="pmDetail">商品详情与说明（每行一条）</label>
+            <textarea id="pmDetail" rows="4" placeholder="填写发货格式、登录要求、质保范围等详细说明..."></textarea>
+          </div>
+          <div class="form-alert" id="productModalAlert" hidden></div>
+          <button type="submit" class="btn-primary btn-block" id="productSubmitBtn">保存商品</button>
+        </form>
+      </div>
+    </div>
+  </section>
+  <script>window.__ADMIN_PRODUCTS__ = ${safeJsonForScript(products)};</script>`;
 }

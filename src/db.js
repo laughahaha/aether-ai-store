@@ -724,68 +724,79 @@ async function seedDatabase(db) {
     await db.run(upsertCategorySql, [cat.slug, cat.name, cat.subtitle, cat.accent, cat.sort_order]);
   }
 
-  const insertProductSql = `
-    INSERT INTO products (
-      slug, category_slug, title, short_spec_label, badge, delivery_type, eta_text,
-      price_cny, original_price_cny, stock, sold_count,
-      summary, features_json, detail_sections_json, purchase_note, seo_keywords, sort_order, is_active
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-  `;
+  const catalogSeeded = await db.get("SELECT value FROM app_settings WHERE key = 'seed_catalog_v20261215'");
+  const productCountRow = await db.get('SELECT COUNT(*) AS cnt FROM products');
+  const productCount = Number(productCountRow?.cnt || 0);
 
-  const syncEditorialSql = `
-    UPDATE products
-    SET short_spec_label = ?,
-        badge = ?,
-        delivery_type = ?,
-        eta_text = ?,
-        original_price_cny = ?,
-        summary = ?,
-        features_json = ?,
-        detail_sections_json = ?,
-        purchase_note = ?,
-        seo_keywords = ?,
-        sort_order = ?
-    WHERE slug = ?
-  `;
+  if (productCount === 0 || !catalogSeeded) {
+    const insertProductSql = `
+      INSERT INTO products (
+        slug, category_slug, title, short_spec_label, badge, delivery_type, eta_text,
+        price_cny, original_price_cny, stock, sold_count,
+        summary, features_json, detail_sections_json, purchase_note, seo_keywords, sort_order, is_active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+    `;
 
-  for (const p of INITIAL_PRODUCTS) {
-    const existing = await db.get('SELECT id FROM products WHERE slug = ?', [p.slug]);
-    if (!existing) {
-      await db.run(insertProductSql, [
-        p.slug,
-        p.category_slug,
-        p.title,
-        p.short_spec_label,
-        p.badge,
-        p.delivery_type,
-        p.eta_text,
-        p.price_cny,
-        p.original_price_cny,
-        p.stock,
-        p.sold_count,
-        p.summary,
-        JSON.stringify(p.features),
-        JSON.stringify(p.detail_sections),
-        p.purchase_note,
-        p.seo_keywords,
-        p.sort_order,
-      ]);
-    } else {
-      await db.run(syncEditorialSql, [
-        p.short_spec_label,
-        p.badge,
-        p.delivery_type,
-        p.eta_text,
-        p.original_price_cny,
-        p.summary,
-        JSON.stringify(p.features),
-        JSON.stringify(p.detail_sections),
-        p.purchase_note,
-        p.seo_keywords,
-        p.sort_order,
-        p.slug,
-      ]);
+    const syncEditorialSql = `
+      UPDATE products
+      SET short_spec_label = ?,
+          badge = ?,
+          delivery_type = ?,
+          eta_text = ?,
+          original_price_cny = ?,
+          summary = ?,
+          features_json = ?,
+          detail_sections_json = ?,
+          purchase_note = ?,
+          seo_keywords = ?,
+          sort_order = ?
+      WHERE slug = ?
+    `;
+
+    for (const p of INITIAL_PRODUCTS) {
+      const existing = await db.get('SELECT id FROM products WHERE slug = ?', [p.slug]);
+      if (!existing) {
+        await db.run(insertProductSql, [
+          p.slug,
+          p.category_slug,
+          p.title,
+          p.short_spec_label,
+          p.badge,
+          p.delivery_type,
+          p.eta_text,
+          p.price_cny,
+          p.original_price_cny,
+          p.stock,
+          p.sold_count,
+          p.summary,
+          JSON.stringify(p.features),
+          JSON.stringify(p.detail_sections),
+          p.purchase_note,
+          p.seo_keywords,
+          p.sort_order,
+        ]);
+      } else {
+        await db.run(syncEditorialSql, [
+          p.short_spec_label,
+          p.badge,
+          p.delivery_type,
+          p.eta_text,
+          p.original_price_cny,
+          p.summary,
+          JSON.stringify(p.features),
+          JSON.stringify(p.detail_sections),
+          p.purchase_note,
+          p.seo_keywords,
+          p.sort_order,
+          p.slug,
+        ]);
+      }
     }
+
+    await db.run(
+      `INSERT INTO app_settings (key, value) VALUES ('seed_catalog_v20261215', '1')
+       ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = datetime('now')`
+    );
   }
 
   const soldOutMigration = await db.get("SELECT value FROM app_settings WHERE key = 'migration_sold_out_20261214'");

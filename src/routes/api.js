@@ -557,7 +557,7 @@ export async function handleApiRoute(req, res, url, db) {
       };
       const orderRows = await db.all('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100');
       const orders = await Promise.all(orderRows.map((row) => getOrderWithItems(db, row)));
-      const products = await listProducts(db, { includeInactive: true });
+      const products = await listProducts(db);
       const syncStatus = await getXihuSyncStatus(db);
       return sendJson(res, 200, {
         ok: true,
@@ -650,6 +650,98 @@ export async function handleApiRoute(req, res, url, db) {
       return sendJson(res, 200, { ok: true, order: updated });
     }
 
+    const deleteOrderMatch = pathname.match(/^\/api\/admin\/orders\/([A-Za-z0-9_-]+)$/);
+    if (method === 'DELETE' && deleteOrderMatch) {
+      const admin = await requireAdmin(db, req, res);
+      if (!admin) return;
+      const orderNo = deleteOrderMatch[1];
+      const existing = await db.get('SELECT id FROM orders WHERE order_no = ?', [orderNo]);
+      if (!existing) {
+        return sendJson(res, 404, { ok: false, error: '订单不存在' });
+      }
+      await db.run('DELETE FROM orders WHERE order_no = ?', [orderNo]);
+      return sendJson(res, 200, { ok: true, orderNo });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/products') {
+      const admin = await requireAdmin(db, req, res);
+      if (!admin) return;
+      const body = await readJsonBody(req);
+      const title = String(body.title || '').trim();
+      const categorySlug = String(body.category_slug || '').trim();
+      const priceCny = Number(body.price_cny);
+      const originalPriceCny = body.original_price_cny !== undefined && body.original_price_cny !== '' ? Number(body.original_price_cny) : 0;
+      const stock = body.stock !== undefined && body.stock !== '' ? Number.parseInt(body.stock, 10) : 50;
+      const deliveryType = body.delivery_type === 'direct_recharge' ? 'direct_recharge' : 'auto_card';
+      const shortSpecLabel = String(body.short_spec_label || title).trim();
+      const badge = String(body.badge || '').trim();
+      const etaText = String(body.eta_text || (deliveryType === 'direct_recharge' ? '通常 5~15 分钟完成' : '付款后自动发货')).trim();
+      const summary = String(body.summary || title).trim();
+
+      if (title.length < 1 || title.length > 120) {
+        return sendJson(res, 400, { ok: false, error: '商品名称需在 1 到 120 个字符之间' });
+      }
+      const cat = await db.get('SELECT slug FROM categories WHERE slug = ?', [categorySlug]);
+      if (!cat) {
+        return sendJson(res, 400, { ok: false, error: '请选择有效的产品系列' });
+      }
+      if (!Number.isFinite(priceCny) || priceCny <= 0 || !Number.isFinite(originalPriceCny) || originalPriceCny < 0) {
+        return sendJson(res, 400, { ok: false, error: '商品价格必须大于 0' });
+      }
+      if (!Number.isInteger(stock) || stock < 0) {
+        return sendJson(res, 400, { ok: false, error: '库存必须为大于等于 0 的整数' });
+      }
+
+      const features = Array.isArray(body.features)
+        ? body.features.map((f) => String(f).trim()).filter(Boolean)
+        : String(body.featuresText || '')
+            .split(/\r?\n/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+
+      const detailItems = String(body.detailText || '')
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const detailSections = Array.isArray(body.detail_sections)
+        ? body.detail_sections
+        : detailItems.length
+          ? [{ title: '商品详情与说明', items: detailItems }]
+          : [{ title: '商品详情与说明', items: [summary] }];
+
+      const rawSlug = String(body.slug || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      const slug = rawSlug || `sku-${crypto.randomBytes(4).toString('hex')}`;
+      const maxOrderRow = await db.get('SELECT COALESCE(MAX(sort_order), 0) AS m FROM products');
+      const sortOrder = Number(maxOrderRow?.m || 0) + 1;
+
+      const ins = await db.run(
+        `INSERT INTO products (
+          slug, category_slug, title, short_spec_label, badge, delivery_type, eta_text,
+          price_cny, original_price_cny, stock, sold_count,
+          summary, features_json, detail_sections_json, purchase_note, seo_keywords, sort_order, is_active
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '', ?, ?, 1)`,
+        [
+          slug,
+          categorySlug,
+          title,
+          shortSpecLabel,
+          badge,
+          deliveryType,
+          etaText,
+          priceCny,
+          originalPriceCny,
+          stock,
+          summary,
+          JSON.stringify(features),
+          JSON.stringify(detailSections),
+          `${title},${categorySlug}`,
+          sortOrder,
+        ]
+      );
+      const created = await db.get('SELECT * FROM products WHERE id = ?', [Number(ins.lastInsertRowid)]);
+      return sendJson(res, 201, { ok: true, product: created });
+    }
+
     const adminProductMatch = pathname.match(/^\/api\/admin\/products\/(\d+)$/);
     if (method === 'PATCH' && adminProductMatch) {
       const admin = await requireAdmin(db, req, res);
@@ -660,22 +752,99 @@ export async function handleApiRoute(req, res, url, db) {
       if (!product) {
         return sendJson(res, 404, { ok: false, error: '商品不存在' });
       }
+      const categorySlug = body.category_slug !== undefined ? String(body.category_slug).trim() : product.category_slug;
+      const title = body.title !== undefined ? String(body.title).trim() : product.title;
+      const shortSpecLabel = body.short_spec_label !== undefined ? String(body.short_spec_label).trim() : product.short_spec_label;
+      const deliveryType =
+        body.delivery_type !== undefined
+          ? body.delivery_type === 'direct_recharge'
+            ? 'direct_recharge'
+            : 'auto_card'
+          : product.delivery_type;
+      const etaText = body.eta_text !== undefined ? String(body.eta_text).trim() : product.eta_text;
       const priceCny = body.price_cny !== undefined ? Number(body.price_cny) : product.price_cny;
+      const originalPriceCny =
+        body.original_price_cny !== undefined && body.original_price_cny !== ''
+          ? Number(body.original_price_cny)
+          : product.original_price_cny;
       const stock = body.stock !== undefined ? Number.parseInt(body.stock, 10) : product.stock;
       const isActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : product.is_active;
       const badge = body.badge !== undefined ? String(body.badge).trim() : product.badge;
+      const summary = body.summary !== undefined ? String(body.summary).trim() : product.summary;
 
+      if (!title || title.length > 120) {
+        return sendJson(res, 400, { ok: false, error: '商品名称不合法' });
+      }
       if (!Number.isFinite(priceCny) || priceCny <= 0 || !Number.isInteger(stock) || stock < 0) {
         return sendJson(res, 400, { ok: false, error: '价格或库存数值不合法' });
       }
 
-      await db.run('UPDATE products SET price_cny = ?, stock = ?, is_active = ?, badge = ? WHERE id = ?', [
-        priceCny,
-        stock,
-        isActive,
-        badge,
-        productId,
-      ]);
+      let featuresJson = product.features_json;
+      if (body.features !== undefined) {
+        featuresJson = JSON.stringify(body.features.map((f) => String(f).trim()).filter(Boolean));
+      } else if (body.featuresText !== undefined) {
+        featuresJson = JSON.stringify(
+          String(body.featuresText)
+            .split(/\r?\n/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+        );
+      }
+
+      let detailSectionsJson = product.detail_sections_json;
+      if (body.detail_sections !== undefined) {
+        detailSectionsJson = JSON.stringify(body.detail_sections);
+      } else if (body.detailText !== undefined) {
+        const lines = String(body.detailText)
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        detailSectionsJson = JSON.stringify(lines.length ? [{ title: '商品详情与说明', items: lines }] : []);
+      }
+
+      await db.run(
+        `UPDATE products
+         SET category_slug = ?, title = ?, short_spec_label = ?, badge = ?, delivery_type = ?,
+             eta_text = ?, price_cny = ?, original_price_cny = ?, stock = ?, is_active = ?,
+             summary = ?, features_json = ?, detail_sections_json = ?
+         WHERE id = ?`,
+        [
+          categorySlug,
+          title,
+          shortSpecLabel,
+          badge,
+          deliveryType,
+          etaText,
+          priceCny,
+          originalPriceCny,
+          stock,
+          isActive,
+          summary,
+          featuresJson,
+          detailSectionsJson,
+          productId,
+        ]
+      );
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (method === 'DELETE' && adminProductMatch) {
+      const admin = await requireAdmin(db, req, res);
+      if (!admin) return;
+      const productId = Number.parseInt(adminProductMatch[1], 10);
+      const product = await db.get('SELECT * FROM products WHERE id = ?', [productId]);
+      if (!product) {
+        return sendJson(res, 404, { ok: false, error: '商品不存在' });
+      }
+      const refRow = await db.get('SELECT COUNT(*) AS cnt FROM order_items WHERE product_id = ?', [productId]);
+      if (Number(refRow?.cnt || 0) > 0) {
+        await db.run('UPDATE products SET is_active = 0, slug = ? WHERE id = ?', [
+          `archived-${productId}-${Date.now()}`,
+          productId,
+        ]);
+      } else {
+        await db.run('DELETE FROM products WHERE id = ?', [productId]);
+      }
       return sendJson(res, 200, { ok: true });
     }
 
