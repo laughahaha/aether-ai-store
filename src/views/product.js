@@ -3,8 +3,7 @@ import { renderProductCard } from './home.js';
 import { getCategoryIconSvg } from './layout.js';
 
 export function renderProductDetailPage({ product, relatedProducts }) {
-  const isDirect = product.delivery_type === 'direct_recharge';
-  const deliveryBadge = isDirect ? '官方直充 / 家庭组邀约' : '自动发卡 · 支付秒提';
+  const deliveryBadge = '售后人工发货';
 
   return `
   <section class="product-detail-section">
@@ -43,7 +42,7 @@ export function renderProductDetailPage({ product, relatedProducts }) {
 
         <div class="detail-info glass-card">
           <div class="delivery-row">
-            <span class="delivery-tag ${isDirect ? 'tag-direct' : 'tag-auto'}">${deliveryBadge}</span>
+            <span class="delivery-tag tag-direct">${deliveryBadge}</span>
             <span class="sku-tag">SKU: ${escapeHtml(product.slug.toUpperCase())}</span>
           </div>
 

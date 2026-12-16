@@ -1,4 +1,5 @@
-import { ASSET_VERSION, config } from '../config.js';
+import { assetVersion } from '../assets.js';
+import { config } from '../config.js';
 import { escapeHtml, safeJsonForScript } from '../utils.js';
 
 export function getCategoryIconSvg(slug) {
@@ -22,7 +23,7 @@ export function renderLayout({
   bootData = {},
 }) {
   const initialState = {
-    user: user ? { id: user.id, username: user.username, email: user.email, role: user.role } : null,
+    user: user && bootData.products?.length ? { email: user.email } : null,
     ...bootData,
   };
 
@@ -40,7 +41,7 @@ export function renderLayout({
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   ${metaTags}
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/styles.css?v=${escapeHtml(ASSET_VERSION)}" />
+  <link rel="stylesheet" href="/styles.css?v=${escapeHtml(assetVersion)}" />
   ${jsonLd}
 </head>
 <body>
@@ -121,7 +122,7 @@ export function renderLayout({
           <span class="brand-text"><strong>AetherAI 智算严选</strong></span>
         </div>
         <p class="footer-desc">
-          专注提供全球主流人工智能平台订阅（Gemini Pro、ChatGPT Plus/Pro、Claude Pro）、海外谷歌生态账号与大容量 Muse 算力 Token 服务，支持自动化交付与实时订单追踪。
+          专注提供全球主流人工智能平台订阅（Gemini Pro、ChatGPT Plus/Pro、Claude Pro）、海外谷歌生态账号与大容量 Muse 算力 Token 服务，核实到账后由售后人工发货。
         </p>
       </div>
       <div>
@@ -145,7 +146,7 @@ export function renderLayout({
           <li>官方微信 / 支付宝扫码直付</li>
           <li>售后客服 QQ：${escapeHtml(config.afterSalesQQ)}</li>
           <li>独立订单号与安全码追踪</li>
-          <li>已接入 Turso 云端永久存储</li>
+          <li>下单后可查看售后联系方式</li>
         </ul>
       </div>
     </div>
@@ -164,6 +165,22 @@ export function renderLayout({
     </div>
     <div class="drawer-body" id="cartDrawerBody"></div>
   </aside>
+
+  <dialog class="support-dialog" id="supportDialog" aria-labelledby="supportTitle" aria-describedby="supportDescription">
+    <div class="support-top">
+      <span class="support-label">售后服务 · 人工发货</span>
+      <button type="button" class="icon-close" data-support-close aria-label="关闭售后窗口">✕</button>
+    </div>
+    <h2 id="supportTitle">联系售后</h2>
+    <p id="supportDescription">请在本站完成付款，售后核实到账后安排发货。付款和交付进度请以订单状态为准。</p>
+    <div class="support-number">
+      <div><small>售后 QQ</small><strong id="supportQQ">${escapeHtml(config.afterSalesQQ)}</strong></div>
+      <button type="button" class="btn-primary" id="supportCopy" autofocus>复制 QQ</button>
+    </div>
+    <p class="support-feedback" id="supportFeedback" role="status" aria-live="polite"></p>
+    <p class="support-safe">联系售后时只需提供订单号。请勿发送登录凭据或查单安全码。</p>
+    <button type="button" class="btn-ghost btn-block" data-support-close id="supportReturn">返回订单</button>
+  </dialog>
 
   <!-- Auth Modal -->
   <div class="modal-backdrop" id="authModal" hidden>
@@ -199,7 +216,7 @@ export function renderLayout({
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
   <script>window.__APP_BOOT__ = ${safeJsonForScript(initialState)};</script>
-  <script src="/app.js?v=${escapeHtml(ASSET_VERSION)}" defer></script>
+  <script src="/app.js?v=${escapeHtml(assetVersion)}" defer></script>
 </body>
 </html>`;
 }

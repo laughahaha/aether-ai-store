@@ -585,13 +585,52 @@ export async function getDb() {
       tursoUrl: config.tursoUrl,
       tursoToken: config.tursoToken,
     });
-    await initSchema(db);
-    await seedDatabase(db);
+    try {
+      await prepareStore(db);
+    } catch (error) {
+      db.close();
+      dbInitPromise = null;
+      throw error;
+    }
     dbInstance = db;
     return db;
   })();
 
   return dbInitPromise;
+}
+
+// For an already provisioned store, a read-only probe avoids replaying boot DDL,
+// category updates and seed checks on every remote wake. Missing objects fall
+// through to the existing initialization path. Never treat a network error as a new DB.
+export async function prepareStore(db) {
+  let ready;
+  try {
+    const admins = config.adminEmails;
+    ready = await db.get(`SELECT
+      (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN
+        ('users','sessions','products','categories','orders','order_items','app_settings'))=7
+      AND (SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN
+        ('idx_orders_order_no','idx_orders_user_id','idx_orders_contact_email','idx_products_category'))=4
+      AND (SELECT COUNT(*) FROM pragma_table_info('products') WHERE name IN
+        ('short_spec_label','eta_text','detail_sections_json','purchase_note'))=4
+      AND (SELECT COUNT(*) FROM categories WHERE slug IN ('gemini','gpt','claude','google','muse'))=5
+      AND EXISTS (SELECT 1 FROM products)
+      AND EXISTS (SELECT 1 FROM users WHERE role='admin')
+      AND NOT EXISTS (SELECT 1 FROM users WHERE role<>'admin'
+        AND LOWER(email) IN (${admins.map(()=>'?').join(',') || 'NULL'})) AS ready`, admins);
+  } catch (error) {
+    if (!/no such (?:table|column):/i.test(error.message)) throw error;
+  }
+  if (ready?.ready === 1) return;
+  // Only a brand-new database may receive demo inventory. An empty existing
+  // table or a missing seed marker is never evidence of available stock.
+  const schema = await db.get("SELECT COUNT(*) AS cnt FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+  if (schema?.cnt === 0 && (process.env.RENDER === 'true' || process.env.NODE_ENV === 'production' ||
+      config.tursoUrl || !['localhost','127.0.0.1','[::1]'].includes(new URL(config.siteUrl).hostname))) {
+    throw new Error('商城数据库为空，请核验持久化与备份。未写入演示库存。');
+  }
+  await initSchema(db);
+  await seedDatabase(db, schema?.cnt === 0);
 }
 
 async function ensureProductColumns(db) {
@@ -709,15 +748,11 @@ async function initSchema(db) {
   await ensureProductColumns(db);
 }
 
-async function seedDatabase(db) {
+async function seedDatabase(db, freshDatabase) {
   const upsertCategorySql = `
     INSERT INTO categories (slug, name, subtitle, accent, sort_order)
     VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(slug) DO UPDATE SET
-      name = excluded.name,
-      subtitle = excluded.subtitle,
-      accent = excluded.accent,
-      sort_order = excluded.sort_order
+    ON CONFLICT(slug) DO NOTHING
   `;
 
   for (const cat of INITIAL_CATEGORIES) {
@@ -728,7 +763,8 @@ async function seedDatabase(db) {
   const productCountRow = await db.get('SELECT COUNT(*) AS cnt FROM products');
   const productCount = Number(productCountRow?.cnt || 0);
 
-  if (productCount === 0 || !catalogSeeded) {
+  // Missing legacy markers must never overwrite a merchant's existing catalog or reset stock.
+  if (freshDatabase && productCount === 0 && !catalogSeeded) {
     const insertProductSql = `
       INSERT INTO products (
         slug, category_slug, title, short_spec_label, badge, delivery_type, eta_text,
@@ -737,26 +773,9 @@ async function seedDatabase(db) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
     `;
 
-    const syncEditorialSql = `
-      UPDATE products
-      SET short_spec_label = ?,
-          badge = ?,
-          delivery_type = ?,
-          eta_text = ?,
-          original_price_cny = ?,
-          summary = ?,
-          features_json = ?,
-          detail_sections_json = ?,
-          purchase_note = ?,
-          seo_keywords = ?,
-          sort_order = ?
-      WHERE slug = ?
-    `;
-
-    for (const p of INITIAL_PRODUCTS) {
-      const existing = await db.get('SELECT id FROM products WHERE slug = ?', [p.slug]);
-      if (!existing) {
-        await db.run(insertProductSql, [
+    await db.transaction(async tx => {
+      for (const p of INITIAL_PRODUCTS) {
+        await tx.run(insertProductSql, [
           p.slug,
           p.category_slug,
           p.title,
@@ -775,37 +794,13 @@ async function seedDatabase(db) {
           p.seo_keywords,
           p.sort_order,
         ]);
-      } else {
-        await db.run(syncEditorialSql, [
-          p.short_spec_label,
-          p.badge,
-          p.delivery_type,
-          p.eta_text,
-          p.original_price_cny,
-          p.summary,
-          JSON.stringify(p.features),
-          JSON.stringify(p.detail_sections),
-          p.purchase_note,
-          p.seo_keywords,
-          p.sort_order,
-          p.slug,
-        ]);
       }
-    }
 
-    await db.run(
-      `INSERT INTO app_settings (key, value) VALUES ('seed_catalog_v20261215', '1')
-       ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = datetime('now')`
-    );
-  }
-
-  const soldOutMigration = await db.get("SELECT value FROM app_settings WHERE key = 'migration_sold_out_20261214'");
-  if (!soldOutMigration) {
-    await db.run("UPDATE products SET stock = 0 WHERE slug IN ('gemini-pro-3m-promo', 'gpt-plus-1m-account')");
-    await db.run(
-      `INSERT INTO app_settings (key, value) VALUES ('migration_sold_out_20261214', '1')
-       ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = datetime('now')`
-    );
+      await tx.run(
+        `INSERT INTO app_settings (key, value) VALUES ('seed_catalog_v20261215', '1')
+         ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = datetime('now')`
+      );
+    });
   }
 
   for (const adminAddr of config.adminEmails) {
@@ -823,8 +818,11 @@ async function seedDatabase(db) {
   }
 }
 
-export async function listCategories(db) {
-  return db.all('SELECT * FROM categories ORDER BY sort_order ASC, id ASC');
+export async function listCategories(db, { listedOnly = false } = {}) {
+  const visible = listedOnly
+    ? 'WHERE EXISTS (SELECT 1 FROM products p WHERE p.category_slug = c.slug AND p.is_active = 1)'
+    : '';
+  return db.all(`SELECT c.* FROM categories c ${visible} ORDER BY c.sort_order ASC, c.id ASC`);
 }
 
 export async function listProducts(db, { categorySlug = null, query = null, includeInactive = false } = {}) {

@@ -1,5 +1,3 @@
-import { config } from './config.js';
-
 export const XIHU_SERIES_PATHS = [
   '/item/gemini',
   '/item/gpt',
@@ -60,98 +58,9 @@ export function parseXihuPageProducts(html) {
   });
 }
 
-async function defaultFetchText(url) {
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AetherAI-StockSync/1.0)' },
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} fetching ${url}`);
-  }
-  return res.text();
-}
-
-export async function getSetting(db, key) {
-  const row = await db.get('SELECT value FROM app_settings WHERE key = ?', [key]);
-  return row ? row.value : null;
-}
-
-export async function setSetting(db, key, value) {
-  await db.run(
-    `INSERT INTO app_settings (key, value, updated_at)
-     VALUES (?, ?, datetime('now'))
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
-    [key, String(value)]
-  );
-}
-
-export async function getXihuSyncStatus(db) {
-  const raw = await getSetting(db, 'xihu_last_sync_status');
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-export async function syncXihuInventory(db, { fetchText = defaultFetchText, slot = null } = {}) {
-  const startedAt = new Date().toISOString();
-  const observed = [];
-  const errors = [];
-
-  for (const path of XIHU_SERIES_PATHS) {
-    const url = `https://xihu.chat${path}`;
-    try {
-      const html = await fetchText(url);
-      const products = parseXihuPageProducts(html);
-      observed.push(...products);
-    } catch (err) {
-      errors.push(`${path}: ${err.message}`);
-    }
-  }
-
-  let markedSoldOut = [];
-  let updatedCount = 0;
-
-  for (const item of observed) {
-    const localSlug = XIHU_SKU_TO_SLUG[item.code];
-    if (!localSlug) continue;
-    const local = await db.get('SELECT id, title, stock FROM products WHERE slug = ?', [localSlug]);
-    if (!local) continue;
-
-    if (item.isSoldOut) {
-      if (Number(local.stock) !== 0) {
-        await db.run('UPDATE products SET stock = 0 WHERE id = ?', [local.id]);
-        updatedCount += 1;
-      }
-      markedSoldOut.push({ slug: localSlug, title: local.title, xihuCode: item.code });
-    } else if (Number(local.stock) === 0) {
-      // XIHU restocked this SKU -> restore stock cleanly
-      const nextStock =
-        item.deliveryMode === 'instant_inventory' && Number(item.availableStock) > 0
-          ? Number(item.availableStock)
-          : 100;
-      await db.run('UPDATE products SET stock = ? WHERE id = ?', [nextStock, local.id]);
-      updatedCount += 1;
-    }
-  }
-
-  const summary = {
-    lastRunAt: startedAt,
-    slot: slot || getCurrentShanghaiSlot().slotKey,
-    checkedCount: observed.length,
-    updatedCount,
-    soldOutSlugs: markedSoldOut.map((s) => s.slug),
-    soldOutCount: markedSoldOut.length,
-    errors,
-  };
-
-  await setSetting(db, 'xihu_last_sync_status', JSON.stringify(summary));
-  if (slot) {
-    await setSetting(db, 'xihu_last_sync_slot', slot);
-  }
-  return summary;
+// Historical parser and code map are retained for offline comparison only.
+export async function syncXihuInventory() {
+  return {disabled:true,checkedCount:0,updatedCount:0,soldOutCount:0};
 }
 
 export function getCurrentShanghaiSlot(date = new Date()) {
@@ -180,37 +89,6 @@ export function getCurrentShanghaiSlot(date = new Date()) {
   };
 }
 
-export function startXihuSyncScheduler(db) {
-  if (!config.xihuSyncEnabled) return null;
-
-  let running = false;
-
-  async function checkAndRun() {
-    if (running) return;
-    running = true;
-    try {
-      const { slotKey } = getCurrentShanghaiSlot();
-      const lastSlot = await getSetting(db, 'xihu_last_sync_slot');
-      if (lastSlot !== slotKey) {
-        const result = await syncXihuInventory(db, { slot: slotKey });
-        console.log(
-          `[XIHU Sync] Slot ${slotKey} completed: checked=${result.checkedCount}, updated=${result.updatedCount}, soldOut=${result.soldOutCount}`
-        );
-      }
-    } catch (err) {
-      console.error('[XIHU Sync Error]', err.message);
-    } finally {
-      running = false;
-    }
-  }
-
-  // Catch up immediately 5s after boot if the latest 00:00 or 12:00 slot hasn't synced yet, then check every 60s
-  const bootTimer = setTimeout(checkAndRun, 5000);
-  bootTimer.unref?.();
-  const intervalTimer = setInterval(checkAndRun, 60 * 1000);
-  intervalTimer.unref?.();
-  return () => {
-    clearTimeout(bootTimer);
-    clearInterval(intervalTimer);
-  };
+export function startXihuSyncScheduler() {
+  return null;
 }

@@ -1,3 +1,23 @@
+.support-dialog {
+  width:min(438px,calc(100% - 28px)); max-height:calc(100dvh - 32px); overflow:auto;
+  padding:clamp(18px,5vw,28px); margin:auto; color:var(--text);
+  background:linear-gradient(145deg,#171d38,#0e1120 65%);
+  border:1px solid #3b4260; border-radius:22px; box-shadow:var(--shadow-lg);
+}
+.support-dialog::backdrop { background:rgb(3 6 16 / 76%); backdrop-filter:blur(5px); }
+.support-top,.support-number { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.support-label { color:#9abaff; font-size:14px; font-weight:600; }
+.support-dialog h2 { margin:8px 0; font-size:24px; }
+.support-dialog p { margin:8px 0 18px; color:#c0c9dd; font-size:15px; }
+.support-dialog button { min-height:44px; min-width:44px; }
+.support-dialog button:focus-visible { outline:3px solid #9ddfff; outline-offset:3px; }
+.support-number { padding:15px; border-radius:14px; background:#242945; border:1px solid #424971; }
+.support-number strong { display:block; user-select:all; font:700 clamp(21px,6vw,26px) var(--font-mono); letter-spacing:.04em; overflow-wrap:anywhere; }
+.support-number small { color:#c6cbff; }
+.support-dialog .support-feedback { color:#82e6cc; margin:5px 0; min-height:1.6em; }
+.support-dialog .support-safe { font-size:13px; margin:0 0 18px; color:#bbc4da; }
+body:has(.support-dialog[open]) { overflow:hidden; }
+.support-entry { margin:0 0 12px; }
 :root {
   --bg: #06070b;
   --bg-elevated: #0c0f18;
@@ -463,6 +483,7 @@ textarea {
 
 /* Catalog Section */
 .catalog-section {
+  scroll-margin-top: 76px;
   padding: 18px 0 64px;
 }
 

@@ -29,11 +29,7 @@ export function renderOrderCardHtml(order) {
 
     <div class="order-items-row">${itemsText}</div>
 
-    ${
-      order.target_account
-        ? `<div class="order-target-line">直充目标账号：<code class="inline-code">${escapeHtml(order.target_account)}</code></div>`
-        : ''
-    }
+    <button type="button" class="btn-ghost btn-sm support-entry" data-support-open>查看售后 QQ</button>
 
     ${
       order.status === 'pending'
@@ -68,7 +64,7 @@ export function renderOrderCardHtml(order) {
           : `<div class="order-info-banner">
               <div>
                 <strong>正在核查转账是否成功（${escapeHtml(order.payment_trade_no || '等待核账')}）</strong>
-                <div class="cell-sub">核查到账后此处将自动显示售后 QQ 与发货凭证。</div>
+                <div class="cell-sub">等待到账确认，可联系售后核对。</div>
               </div>
               <button type="button" class="btn-ghost btn-sm order-refresh-status-btn" data-order-no="${escapeHtml(order.order_no)}" data-contact-email="${escapeHtml(order.contact_email)}" data-lookup-pin="${escapeHtml(order.lookup_pin || '')}">刷新核查状态</button>
             </div>`

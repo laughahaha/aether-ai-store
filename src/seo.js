@@ -37,7 +37,6 @@ export function buildStoreJsonLd(products) {
     name: config.siteName,
     description: config.siteTagline,
     url: config.siteUrl,
-    priceRange: '¥2 - ¥630',
     currenciesAccepted: 'CNY',
     hasOfferCatalog: {
       '@type': 'OfferCatalog',
@@ -55,7 +54,7 @@ export function buildStoreJsonLd(products) {
             '@type': 'Offer',
             priceCurrency: 'CNY',
             price: String(p.price_cny),
-            availability: p.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            availability: offerAvailability(p),
             url: `${config.siteUrl}/product/${p.slug}`,
           },
         },
@@ -69,10 +68,10 @@ export function buildStoreJsonLd(products) {
     mainEntity: [
       {
         '@type': 'Question',
-        name: '成品号、活动号与官方直充有什么区别？',
+        name: '下单后如何联系售后？',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: '成品号/活动号下单后系统自动发放独立账号与密码，即买即用；官方直充和家庭组则是充值或邀请到您自己现有的邮箱账号上，保留原有聊天记录与个人数据。',
+          text: '订单创建后会弹出售后 QQ，可从订单页再次查看。请在本站付款，售后核实到账后人工发货。',
         },
       },
       {
@@ -85,10 +84,10 @@ export function buildStoreJsonLd(products) {
       },
       {
         '@type': 'Question',
-        name: 'Muse 10亿Token 与 310亿Token 如何交付？',
+        name: '下单后如何发货？',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: 'Muse 系列 Token 下单支付后自动生成专属兑换密钥，您可以在订单详情页面一键复制并到对应控制台激活使用。',
+          text: '请先核对额度。下单后联系售后，核实到账后由人工安排交付。',
         },
       },
     ],
@@ -114,7 +113,7 @@ export function buildProductJsonLd(product) {
         '@type': 'Offer',
         priceCurrency: 'CNY',
         price: String(product.price_cny),
-        availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+        availability: offerAvailability(product),
         url: `${config.siteUrl}/product/${product.slug}`,
       },
     },
@@ -141,7 +140,13 @@ export function buildProductJsonLd(product) {
   return `<script type="application/ld+json">${safeJsonForScript(schema)}</script>`;
 }
 
+function offerAvailability(product) {
+  if (product.review_hold || product.stock === null) return undefined;
+  return product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
+}
+
 export function generateSitemapXml(categories, products) {
+  categories = categories.filter(c => products.some(p => p.category_slug === c.slug));
   const today = new Date().toISOString().slice(0, 10);
   const urls = [
     { loc: `${config.siteUrl}/`, changefreq: 'daily', priority: '1.0' },

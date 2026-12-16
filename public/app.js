@@ -31,6 +31,36 @@
   let selectedProvider = providers[0]?.id || 'wechat_qr';
   let activeCheckoutResult = null;
   let pollTimerId = null;
+  const support = document.getElementById('supportDialog');
+  let submitting = false;
+
+  function openSupport(created = false) {
+    if (!support || support.open) return;
+    document.getElementById('supportTitle').textContent = created ? '订单已创建' : '联系售后';
+    document.getElementById('supportReturn').textContent = created ? '返回订单并查看付款方式' : '返回订单';
+    document.getElementById('supportFeedback').textContent = '';
+    support.showModal();
+  }
+
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-support-open]')) openSupport();
+    if (event.target.closest('[data-support-close]')) support?.close();
+  });
+  document.getElementById('supportCopy')?.addEventListener('click', async () => {
+    const number = document.getElementById('supportQQ');
+    const feedback = document.getElementById('supportFeedback');
+    try {
+      await navigator.clipboard.writeText(number.textContent.trim());
+      feedback.textContent = '售后 QQ 已复制';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(number);
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+      feedback.textContent = '请长按号码或使用键盘复制';
+    }
+  });
+
   let authMode = 'login';
 
   function escapeHtml(value) {
@@ -56,24 +86,25 @@
     setTimeout(() => node.remove(), 3200);
   }
 
-  async function apiRequest(url, options = {}) {
+  async function apiRequest(url, options = {}, expectedStatus) {
     const res = await fetch(url, {
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
       ...options,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.ok === false) {
+    if (!res.ok || data.ok === false || (expectedStatus && res.status !== expectedStatus)) {
       throw new Error(data.error || `请求失败 (${res.status})`);
     }
     return data;
   }
 
   function buyNow(productId, qty = 1) {
+    if (submitting) return;
     const pid = Number(productId);
     const product = productMap.get(pid);
     if (!product) return;
     if (Number(product.stock) <= 0) {
-      showToast(`「${product.title}」已售罄，暂不可下单`);
+      showToast(`「${product.title}」${product.unavailable || "暂无库存"}，暂不可下单`);
       return;
     }
     activeOrderDraft = { productId: pid, quantity: Math.max(1, Math.min(50, qty)) };
@@ -195,6 +226,8 @@
 
     document.getElementById('checkoutForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (submitting || !activeOrderDraft) return;
+      submitting = true;
       const alertEl = document.getElementById('checkoutAlert');
       const submitBtn = document.getElementById('submitOrderBtn');
       if (alertEl) alertEl.hidden = true;
@@ -213,10 +246,16 @@
         const res = await apiRequest('/api/orders', {
           method: 'POST',
           body: JSON.stringify(payload),
-        });
+        }, 201);
+        if (res.ok !== true || typeof res.order?.order_no !== 'string' ||
+            !/^[A-Za-z0-9_-]+$/.test(res.order.order_no) || res.order.status !== 'pending') {
+          throw new Error('未能确认订单已创建，请先到订单中心核对。');
+        }
         activeOrderDraft = null;
         activeCheckoutResult = res;
-        renderCheckoutReceipt(res);
+        openCheckoutDrawer();
+        document.querySelector('#cartDrawerBody [data-support-open]')?.focus({preventScroll:true});
+        openSupport(true);
       } catch (err) {
         if (alertEl) {
           alertEl.textContent = err.message;
@@ -226,6 +265,8 @@
           submitBtn.disabled = false;
           submitBtn.textContent = '提交订单并获取收款码';
         }
+      } finally {
+        submitting = false;
       }
     });
   }
@@ -300,6 +341,7 @@
         <div class="cell-sub" style="margin-bottom:12px;">
           查单邮箱：${escapeHtml(order.contact_email)} · 查询码：<code class="inline-code">${escapeHtml(order.lookup_pin)}</code>
         </div>
+        <button type="button" class="btn-ghost btn-block support-entry" data-support-open>查看售后 QQ · 人工发货</button>
         <div class="checkout-summary" style="margin-bottom:14px;">
           <span>应付总额</span>
           <strong>${formatCny(order.total_cny)}</strong>
@@ -329,7 +371,7 @@
             ? `<div class="qq-inline-alert">
                 <div class="qq-verified-badge">${isPaid || isDelivered ? '✓ 转账核查成功 · 收款已到账' : '✓ 已提交付款信息 · 请联系售后核对发货'}</div>
                 <strong>请添加售后客服 QQ：${escapeHtml(qqCode)}</strong>
-                <p>请复制下方 QQ 号并发送订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>，核对到账后立即为您安排发货 / 直充。</p>
+                <p>请复制下方 QQ 号并发送订单号 <code class="inline-code">${escapeHtml(order.order_no)}</code>，核实到账后由售后安排发货。</p>
                 <div class="qq-inline-actions">
                   <button type="button" class="btn-primary btn-sm copy-qq-btn" data-qq="${escapeHtml(qqCode)}">一键复制 QQ：${escapeHtml(qqCode)}</button>
                   <button type="button" class="btn-ghost btn-sm copy-orderno-btn" data-order-no="${escapeHtml(order.order_no)}">复制订单号</button>
@@ -345,7 +387,7 @@
                     </div>
                   </div>
                   <p class="cell-sub" style="margin:8px 0 12px;">
-                    系统正在自动监听收款通知，到账后本面板将自动展示售后 QQ。
+                    等待收款核实，您可以刷新状态或联系售后。
                   </p>
                   <button type="button" class="btn-ghost btn-sm btn-block" id="drawerManualCheckBtn">立即刷新核查状态</button>
                 </div>`
@@ -626,19 +668,18 @@
 
       homeSearchResultsGrid.innerHTML = matches
         .map((p) => {
-          const isDirect = p.delivery_type === 'direct_recharge';
           const isSoldOut = Number(p.stock) <= 0;
           return `
           <article class="product-card glass-card ${isSoldOut ? 'is-soldout' : ''}" style="--card-accent:${escapeHtml(p.category_accent || '#60a5fa')}">
             <div class="product-card-top">
               <div class="product-brand-chip"><span>${escapeHtml(p.category_name)}系列</span></div>
-              ${isSoldOut ? '<span class="soldout-pill">售罄</span>' : p.badge ? `<span class="product-badge">${escapeHtml(p.badge)}</span>` : ''}
+              ${p.unavailable ? '<span class="soldout-pill">' + escapeHtml(p.unavailable) + '</span>' : p.badge ? `<span class="product-badge">${escapeHtml(p.badge)}</span>` : ''}
             </div>
             <div class="product-card-body">
               <div class="delivery-row">
-                <span class="delivery-tag ${isDirect ? 'tag-direct' : 'tag-auto'}">${isDirect ? '官方直充 / 邀组' : '自动发卡 · 秒到'}</span>
+                <span class="delivery-tag tag-direct">售后人工发货</span>
               </div>
-              <h3 class="product-title"><a href="/item/${escapeHtml(p.category_slug)}?sku=${escapeHtml(p.slug)}">${escapeHtml(p.title)}${isSoldOut ? '（售罄）' : ''}</a></h3>
+              <h3 class="product-title"><a href="/item/${escapeHtml(p.category_slug)}?sku=${escapeHtml(p.slug)}">${escapeHtml(p.title)}${p.unavailable ? '（' + escapeHtml(p.unavailable) + '）' : ''}</a></h3>
               <p class="product-summary">${escapeHtml(p.summary)}</p>
             </div>
             <div class="product-card-footer">
@@ -647,13 +688,13 @@
                   <span class="price-current">${formatCny(p.price_cny)}</span>
                   ${p.original_price_cny > p.price_cny ? `<span class="price-original">${formatCny(p.original_price_cny)}</span>` : ''}
                 </div>
-                <span class="stock-meta">${isSoldOut ? '已售罄' : isDirect ? '实时受理' : `现货 ${p.stock}`}</span>
+                <span class="stock-meta">${p.unavailable || '可下单'}</span>
               </div>
               <div class="card-actions">
                 <a href="/item/${escapeHtml(p.category_slug)}?sku=${escapeHtml(p.slug)}" class="btn-ghost btn-sm">规格详情</a>
                 ${
                   isSoldOut
-                    ? '<button type="button" class="btn-primary btn-sm" disabled>已售罄</button>'
+                    ? `<button type="button" class="btn-primary btn-sm" disabled>${escapeHtml(p.unavailable)}</button>`
                     : `<button type="button" class="btn-primary btn-sm buy-now-btn" data-product-id="${p.id}">立即购买</button>`
                 }
               </div>
@@ -717,9 +758,8 @@
 
     function renderWorkspaceProduct(p) {
       selectedProduct = p;
-      const isDirect = p.delivery_type === 'direct_recharge';
       const isSoldOut = Number(p.stock) <= 0;
-      const eta = p.eta_text || '付款后自动发货';
+      const eta = p.eta_text || '核实到账后由售后安排发货';
       const discount =
         p.original_price_cny > p.price_cny
           ? ((p.price_cny / p.original_price_cny) * 10).toFixed(1).replace(/\.0$/, '')
@@ -727,25 +767,25 @@
 
       if (wsEls.crumbTitle) wsEls.crumbTitle.textContent = p.title;
       if (wsEls.deliveryPill) {
-        wsEls.deliveryPill.textContent = isDirect ? '直充代办' : '库存自动秒发';
-        wsEls.deliveryPill.className = `delivery-tag ${isDirect ? 'tag-direct' : 'tag-auto'}`;
+        wsEls.deliveryPill.textContent = '售后人工发货';
+        wsEls.deliveryPill.className = `delivery-tag tag-direct`;
       }
       if (wsEls.etaPill) wsEls.etaPill.textContent = eta;
       if (wsEls.badgePill) {
         wsEls.badgePill.textContent = p.badge || '';
         wsEls.badgePill.hidden = !p.badge;
       }
-      if (wsEls.title) wsEls.title.textContent = `${p.title}${isSoldOut ? '（售罄）' : ''}`;
+      if (wsEls.title) wsEls.title.textContent = `${p.title}${p.unavailable ? '（' + escapeHtml(p.unavailable) + '）' : ''}`;
       if (wsEls.summary) wsEls.summary.textContent = p.summary;
       if (wsEls.featurePills) {
         wsEls.featurePills.innerHTML = (p.features || [])
           .map((f) => `<span class="ws-feature-chip">✓ ${escapeHtml(f)}</span>`)
           .join('');
       }
-      if (wsEls.metaDelivery) wsEls.metaDelivery.textContent = isDirect ? '账号直充 / 邀组' : '自动发卡';
+      if (wsEls.metaDelivery) wsEls.metaDelivery.textContent = '售后人工发货';
       if (wsEls.metaEta) wsEls.metaEta.textContent = eta;
       if (wsEls.metaStatus) {
-        wsEls.metaStatus.textContent = isSoldOut ? '售罄' : isDirect ? '正常接单' : `现货 ${p.stock} 份`;
+        wsEls.metaStatus.textContent = p.unavailable || '可下单';
         wsEls.metaStatus.className = isSoldOut ? 'status-text-rose' : 'status-text-emerald';
       }
 
@@ -776,7 +816,7 @@
       }
       if (wsEls.stockBadge) {
         wsEls.stockBadge.className = isSoldOut ? 'status-pill-soldout' : 'status-pill-inline';
-        wsEls.stockBadge.innerHTML = `<span class="${isSoldOut ? 'dot-rose' : 'dot-emerald'}"></span>${isSoldOut ? '售罄' : isDirect ? '实时受理中' : `现货 ${p.stock} 件`}`;
+        wsEls.stockBadge.innerHTML = `<span class="${isSoldOut ? 'dot-rose' : 'dot-emerald'}"></span>${p.unavailable || '可下单'}`;
       }
       if (wsEls.sidebarEta) wsEls.sidebarEta.textContent = eta;
 
@@ -785,7 +825,7 @@
       if (wsEls.qtyPlus) wsEls.qtyPlus.disabled = isSoldOut;
       if (wsEls.buyNowBtn) {
         wsEls.buyNowBtn.disabled = isSoldOut;
-        wsEls.buyNowBtn.textContent = isSoldOut ? '已售罄 · 暂不可下单' : '立即购买';
+        wsEls.buyNowBtn.textContent = p.unavailable ? p.unavailable + ' · 暂不可下单' : '立即购买';
       }
 
       wsEls.specOptionList?.querySelectorAll('[data-spec-product-id]').forEach((card) => {
@@ -898,7 +938,7 @@
             <div class="order-items-row">
               ${(o.items || []).map((i) => `<span class="order-item-chip">${escapeHtml(i.product_title)} × ${i.quantity}</span>`).join('')}
             </div>
-            ${o.target_account ? `<div class="order-target-line">直充目标账号：<code class="inline-code">${escapeHtml(o.target_account)}</code></div>` : ''}
+            <button type="button" class="btn-ghost btn-sm support-entry" data-support-open>查看售后 QQ</button>
             ${
               o.status === 'pending'
                 ? `<div class="order-qr-pay-box">
@@ -926,7 +966,7 @@
                   : `<div class="order-info-banner">
                       <div>
                         <strong>正在核查转账是否成功（${escapeHtml(o.payment_trade_no || '等待核账')}）</strong>
-                        <div class="cell-sub">核查到账后此处将自动显示售后 QQ 与发货凭证。</div>
+                        <div class="cell-sub">等待到账确认，可联系售后核对。</div>
                       </div>
                       <button type="button" class="btn-ghost btn-sm order-refresh-status-btn" data-order-no="${escapeHtml(o.order_no)}" data-contact-email="${escapeHtml(o.contact_email)}" data-lookup-pin="${escapeHtml(o.lookup_pin || '')}">刷新核查状态</button>
                     </div>`
@@ -1103,7 +1143,7 @@
         if (fulfillTargetHint) {
           fulfillTargetHint.textContent = btn.dataset.target
             ? `直充目标账号：${btn.dataset.target}`
-            : '自动发卡或标准交付订单';
+            : '售后人工发货';
         }
         if (fulfillStatusSelect) {
           fulfillStatusSelect.value =
@@ -1141,33 +1181,17 @@
       }
     });
 
-    document.getElementById('adminSyncXihuBtn')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = '正在核对 XIHU 库存...';
-      try {
-        const res = await apiRequest('/api/admin/sync-xihu', { method: 'POST', body: JSON.stringify({}) });
-        showToast(`核对完成：已检 ${res.summary.checkedCount} 个，变更 ${res.summary.updatedCount} 个`);
-        setTimeout(() => {
-          window.location.href = '/admin?tab=products';
-        }, 600);
-      } catch (err) {
-        showToast(err.message);
-        btn.disabled = false;
-        btn.textContent = '立即核对 XIHU 库存';
-      }
-    });
-
     document.querySelectorAll('.save-product-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const pid = btn.dataset.productId;
         const row = btn.closest('tr');
         const price = row?.querySelector('.price-input')?.value;
         const stock = row?.querySelector('.stock-input')?.value;
+        if (!stock || !Number.isSafeInteger(Number(stock)) || Number(stock) < 0) return showToast('请核对库存数量');
         try {
           await apiRequest(`/api/admin/products/${pid}`, {
             method: 'PATCH',
-            body: JSON.stringify({ price_cny: Number(price), stock: Number(stock) }),
+            body: JSON.stringify({ price_cny: Number(price), stock: Number(stock), expectedStock: adminProductMap.get(Number(pid))?.stock }),
           });
           showToast('商品价格与库存已更新');
           window.location.href = '/admin?tab=products';
@@ -1181,14 +1205,17 @@
       btn.addEventListener('click', async () => {
         const pid = btn.dataset.productId;
         const wasSoldOut = btn.dataset.isSoldout === '1';
-        const nextStock = wasSoldOut ? 50 : 0;
+        if (wasSoldOut) {
+          btn.closest('tr')?.querySelector('.stock-input')?.select();
+          return showToast('请填写本站实际可售数量后保存');
+        }
         btn.disabled = true;
         try {
           await apiRequest(`/api/admin/products/${pid}`, {
             method: 'PATCH',
-            body: JSON.stringify({ stock: nextStock }),
+            body: JSON.stringify({ stock: 0, expectedStock: adminProductMap.get(Number(pid))?.stock }),
           });
-          showToast(wasSoldOut ? '已恢复商品有货状态（库存 50）' : '已将该商品设为售罄');
+          showToast('已将该商品设为售罄');
           window.location.href = '/admin?tab=products';
         } catch (err) {
           showToast(err.message);
@@ -1201,11 +1228,11 @@
       btn.addEventListener('click', async () => {
         const pid = btn.dataset.productId;
         const title = btn.dataset.productTitle || pid;
-        if (!window.confirm(`确定要删除商品「${title}」吗？删除后前台将不再展示。`)) return;
+        if (!window.confirm(`确定要下架商品「${title}」吗？该规格将从前台隐藏，历史记录保留。`)) return;
         btn.disabled = true;
         try {
           await apiRequest(`/api/admin/products/${pid}`, { method: 'DELETE' });
-          showToast(`商品「${title}」已删除`);
+          showToast(`商品「${title}」已下架`);
           window.location.href = '/admin?tab=products';
         } catch (err) {
           showToast(err.message);
@@ -1243,14 +1270,14 @@
         if (productModalTitle) productModalTitle.textContent = `编辑商品：${product.title}`;
         pmFields.id.value = String(product.id);
         pmFields.category.value = product.category_slug;
-        pmFields.deliveryType.value = product.delivery_type;
+        pmFields.deliveryType.value = 'manual_qq';
         pmFields.title.value = product.title;
         pmFields.shortLabel.value = product.short_spec_label || '';
         pmFields.badge.value = product.badge || '';
         pmFields.price.value = String(product.price_cny);
         pmFields.origPrice.value = String(product.original_price_cny || 0);
         pmFields.stock.value = String(product.stock);
-        pmFields.eta.value = product.eta_text || '';
+        pmFields.eta.value = '核实到账后由售后安排发货';
         pmFields.summary.value = product.summary || '';
         pmFields.features.value = (product.features || []).join('\n');
         const allLines = (product.detail_sections || []).flatMap((sec) => sec.items || []);
@@ -1259,14 +1286,14 @@
         if (productModalTitle) productModalTitle.textContent = '新增商品';
         pmFields.id.value = '';
         pmFields.category.value = 'gemini';
-        pmFields.deliveryType.value = 'auto_card';
+        pmFields.deliveryType.value = 'manual_qq';
         pmFields.title.value = '';
         pmFields.shortLabel.value = '';
         pmFields.badge.value = '';
         pmFields.price.value = '';
         pmFields.origPrice.value = '0';
-        pmFields.stock.value = '50';
-        pmFields.eta.value = '付款后自动发货';
+        pmFields.stock.value = '';
+        pmFields.eta.value = '核实到账后由售后安排发货';
         pmFields.summary.value = '';
         pmFields.features.value = '';
         pmFields.detail.value = '';
@@ -1300,7 +1327,8 @@
         badge: pmFields.badge.value,
         price_cny: Number(pmFields.price.value),
         original_price_cny: Number(pmFields.origPrice.value || 0),
-        stock: Number.parseInt(pmFields.stock.value || '0', 10),
+        stock: pmFields.stock.value === '' ? null : Number(pmFields.stock.value),
+        expectedStock: adminProductMap.get(Number(pid))?.stock,
         eta_text: pmFields.eta.value,
         summary: pmFields.summary.value,
         featuresText: pmFields.features.value,

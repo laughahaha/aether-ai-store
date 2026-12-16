@@ -23,8 +23,8 @@ export function renderAuthPage({ user, redirectTo = '/' }) {
     <div class="container">
       <div class="auth-card glass-card">
         <span class="section-eyebrow">MEMBER ACCESS</span>
-        <h1>登录或注册 AetherAI 账户</h1>
-        <p class="auth-sub">注册后自动关联所有订单，随时随地提取卡密、跟踪官方直充进度。</p>
+        <h1>登录或注册</h1>
+        <p class="auth-sub">登录后可查单、联系售后和查看发货进度。</p>
 
         <div class="tabs-segmented" id="authPageTabs">
           <button type="button" class="tab-btn is-active" data-auth-page-tab="login">登录账号</button>
@@ -38,11 +38,11 @@ export function renderAuthPage({ user, redirectTo = '/' }) {
           </div>
           <div class="form-field">
             <label for="authPageEmail">邮箱地址</label>
-            <input id="authPageEmail" name="email" type="email" required placeholder="name@example.com" />
+            <input id="authPageEmail" name="email" type="email" autocomplete="username" required placeholder="name@example.com" />
           </div>
           <div class="form-field">
             <label for="authPagePassword">登录密码</label>
-            <input id="authPagePassword" name="password" type="password" required minlength="6" placeholder="至少 6 位字符" />
+            <input id="authPagePassword" name="password" type="password" autocomplete="current-password" required minlength="6" placeholder="至少 6 位字符" />
           </div>
           <div class="form-alert" id="authPageAlert" hidden></div>
           <button type="submit" class="btn-primary btn-block" id="authPageSubmitBtn">立即登录</button>

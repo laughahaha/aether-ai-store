@@ -8,7 +8,6 @@ export function renderAdminPage({
   products,
   categories = [],
   providers,
-  syncStatus = null,
   activeTab = 'orders',
 }) {
   if (!user || user.role !== 'admin') {
@@ -38,7 +37,7 @@ export function renderAdminPage({
   }
 
   const isProductsTab = activeTab === 'products';
-  const soldOutCount = products.filter((p) => Number(p.stock) <= 0).length;
+  const soldOutCount = products.filter(p => p.stock === 0).length;
 
   return `
   <section class="admin-section">
@@ -46,7 +45,7 @@ export function renderAdminPage({
       <div class="page-head">
         <span class="section-eyebrow">ADMINISTRATION</span>
         <h1>商家管理后台</h1>
-        <p>集中管理全站订单核账发货与 ${products.length} 款在售商品的增删改及售罄状态。</p>
+        <p>管理订单核账发货及 ${products.length} 项已展示规格的库存和价格。</p>
       </div>
 
       <div class="kpi-grid">
@@ -63,8 +62,8 @@ export function renderAdminPage({
           <strong class="kpi-highlight">${stats.pendingFulfillment}</strong>
         </div>
         <div class="kpi-card glass-card">
-          <small>在售商品 / 已售罄</small>
-          <strong>${products.length} <small style="display:inline;font-size:13px;color:#fda4af;">(售罄 ${soldOutCount})</small></strong>
+          <small>已展示规格 / 零库存</small>
+          <strong>${products.length} <small style="display:inline;font-size:13px;color:#fda4af;">(零库存 ${soldOutCount})</small></strong>
         </div>
       </div>
 
@@ -204,23 +203,17 @@ export function renderAdminPage({
         <div class="admin-panel glass-card">
           <div class="admin-panel-head">
             <div>
-              <h2>商品管理（新增 / 修改 / 售罄 / 删除）</h2>
+              <h2>商品管理（新增 / 修改 / 售罄 / 下架）</h2>
               <span class="cell-sub">修改后即时同步前台页面、规格切换列表与搜索引擎结构化报价</span>
             </div>
             <div class="table-actions">
-              <button type="button" class="btn-ghost btn-sm" id="adminSyncXihuBtn">立即核对 XIHU 库存</button>
               <button type="button" class="btn-primary btn-sm" id="openAddProductBtn">+ 新增商品</button>
             </div>
           </div>
 
           <div class="order-info-banner" style="margin-top:0;margin-bottom:16px;">
             <div>
-              ${
-                syncStatus
-                  ? `<strong>XIHU 每日 00:00 / 12:00 自动核对 · 上次时段：${escapeHtml(syncStatus.slot || '-')}（${escapeHtml(formatDateTime(syncStatus.lastRunAt))}）</strong>
-                     <div class="cell-sub">核查规格：${syncStatus.checkedCount || 0} 个 · 本次变更：${syncStatus.updatedCount || 0} 个 · 当前售罄：${escapeHtml((syncStatus.soldOutSlugs || []).join('、') || '无')}</div>`
-                  : '<strong>XIHU 每日 00:00 / 12:00 自动核对（尚未记录核对历史，可点击上方按钮立即核对）</strong>'
-              }
+              <strong>本站独立管理库存。新订单统一由售后核实到账后人工发货。</strong>
             </div>
           </div>
 
@@ -248,7 +241,7 @@ export function renderAdminPage({
                     <strong>${escapeHtml(p.title)}</strong>
                     ${p.badge ? `<div class="cell-sub">${escapeHtml(p.badge)}</div>` : ''}
                   </td>
-                  <td>${p.delivery_type === 'direct_recharge' ? '官方直充/家庭组' : '自动发卡'}</td>
+                  <td>售后人工发货</td>
                   <td><input type="number" step="0.01" min="0.01" class="inline-input price-input" value="${p.price_cny}" /></td>
                   <td><input type="number" step="1" min="0" class="inline-input stock-input" value="${p.stock}" /></td>
                   <td>
@@ -258,8 +251,8 @@ export function renderAdminPage({
                     <div class="table-actions">
                       <button type="button" class="btn-ghost btn-xs save-product-btn" data-product-id="${p.id}">保存</button>
                       <button type="button" class="btn-primary btn-xs edit-product-btn" data-product-id="${p.id}">编辑</button>
-                      <button type="button" class="btn-ghost btn-xs toggle-soldout-btn" data-product-id="${p.id}" data-is-soldout="${isSoldOut ? '1' : '0'}">${isSoldOut ? '恢复有货' : '一键售罄'}</button>
-                      <button type="button" class="btn-danger btn-xs delete-product-btn" data-product-id="${p.id}" data-product-title="${escapeHtml(p.title)}">删除</button>
+                      <button type="button" class="btn-ghost btn-xs toggle-soldout-btn" data-product-id="${p.id}" data-is-soldout="${isSoldOut ? '1' : '0'}">${isSoldOut ? '填写库存' : '一键售罄'}</button>
+                      <button type="button" class="btn-danger btn-xs delete-product-btn" data-product-id="${p.id}" data-product-title="${escapeHtml(p.title)}">下架</button>
                     </div>
                   </td>
                 </tr>`;
@@ -293,7 +286,7 @@ export function renderAdminPage({
           </div>
           <div class="form-field">
             <label for="fulfillDeliveryText">交付内容 / 卡密 / 直充完成回执（留空则自动生成标准回执）</label>
-            <textarea id="fulfillDeliveryText" rows="5" placeholder="输入账号密码、兑换卡密或直充完成说明..."></textarea>
+            <textarea id="fulfillDeliveryText" rows="5" placeholder="填写非敏感交付回执，请勿录入登录凭据"></textarea>
           </div>
           <div class="form-field">
             <label for="fulfillAdminNote">内部备注（仅后台可见）</label>
@@ -323,9 +316,8 @@ export function renderAdminPage({
             </div>
             <div class="form-field">
               <label for="pmDeliveryType">交付模式 *</label>
-              <select id="pmDeliveryType" required>
-                <option value="auto_card">自动发卡 / 成品号</option>
-                <option value="direct_recharge">官方直充 / 家庭组</option>
+              <select id="pmDeliveryType" disabled>
+                <option value="manual_qq">售后 QQ 人工发货</option>
               </select>
             </div>
           </div>
@@ -354,12 +346,12 @@ export function renderAdminPage({
             </div>
             <div class="form-field">
               <label for="pmStock">库存（0 即标注售罄）*</label>
-              <input id="pmStock" type="number" step="1" min="0" required value="50" />
+              <input id="pmStock" type="number" step="1" min="0" required />
             </div>
           </div>
           <div class="form-field">
             <label for="pmEta">预计时效</label>
-            <input id="pmEta" type="text" placeholder="例如：付款后自动发货 / 通常 5~15 分钟完成" />
+            <input id="pmEta" type="text" readonly placeholder="核实到账后由售后安排发货" />
           </div>
           <div class="form-field">
             <label for="pmSummary">商品简介 *</label>

@@ -1,6 +1,6 @@
 import { getCurrentUser } from '../auth.js';
 import { config } from '../config.js';
-import { getProductBySlug, getOrderWithItems, listCategories, listProducts } from '../db.js';
+import { getOrderWithItems, listCategories, listProducts } from '../db.js';
 import { getCheckoutProviders, PAYMENT_PROVIDERS } from '../payment.js';
 import { buildMetaTags, buildProductJsonLd, buildStoreJsonLd } from '../seo.js';
 import { sendHtml } from '../utils.js';
@@ -10,38 +10,50 @@ import { renderHomePage } from '../views/home.js';
 import { renderLayout } from '../views/layout.js';
 import { renderOrdersPage } from '../views/orders.js';
 import { renderSeriesPage } from '../views/series.js';
-import { getXihuSyncStatus } from '../xihu-sync.js';
+import { storefrontProduct } from '../fulfillment.js';
+
+// List and session lookups do not depend on each other. Never cache either result.
+function forSearch({id, slug, title, category_slug, category_name, category_accent, summary,
+  seo_keywords, short_spec_label, stock, price_cny, original_price_cny, badge, review_hold, unavailable}) {
+  return {id, slug, title, category_slug, category_name, category_accent, summary,
+    seo_keywords, short_spec_label, stock, price_cny, original_price_cny, badge, review_hold, unavailable};
+}
 
 export async function handlePageRoute(req, res, url, db) {
   const { pathname } = url;
-  const user = await getCurrentUser(db, req);
-  const categories = await listCategories(db);
+  const catalogPage = pathname === '/' || /^\/(item|category|product)\/[a-z0-9_-]+$/.test(pathname);
+  const [user, allCategories, publicProducts] = await Promise.all([
+    getCurrentUser(db, req),
+    pathname === '/auth' ? [] : listCategories(db, { listedOnly: !catalogPage && pathname !== '/admin' }),
+    catalogPage ? listProducts(db).then(rows => rows.map(storefrontProduct)) : []
+  ]);
+  const categories = catalogPage
+    ? allCategories.filter(c => publicProducts.some(p => p.category_slug === c.slug))
+    : allCategories;
 
   if (pathname === '/') {
     const query = url.searchParams.get('q') || '';
-    const allProducts = await listProducts(db);
     const metaTags = buildMetaTags({
-      title: 'AetherAI 智算严选 - GPT / Gemini / Claude / 谷歌 / Muse 在售服务商店',
+      title: 'AetherAI 智算严选 - AI 订阅与数字商品',
       description:
-        `精选 Gemini系列、GPT系列、Claude系列、谷歌系列与 Muse系列 ${allProducts.length} 款 AI 订阅与算力 Token 服务。支持规格切换对比、自动发卡秒到、官方直充及独立订单追踪。`,
-      keywords:
-        'Gemini Pro 购买,ChatGPT Plus 官方直充,GPT Pro 100,Claude Pro 成品号,Google 邮箱购买,多邻国Super月卡,Muse Token,AI 会员代充',
+        '查看 AI 订阅与算力服务的商品规格和当前可购状态，支持售后 QQ 人工发货及独立订单追踪。',
+      keywords: categories.map(c => c.name).join(','),
       canonicalPath: '/',
     });
     const html = renderLayout({
       metaTags,
-      jsonLd: buildStoreJsonLd(allProducts),
+      jsonLd: buildStoreJsonLd(publicProducts),
       user,
       activeNav: 'home',
       categories,
       bootData: {
-        products: allProducts,
+        products: publicProducts.map(forSearch),
         providers: getCheckoutProviders(),
         wechatQrImage: config.wechatQrImage,
         alipayQrImage: config.alipayQrImage,
         qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
-      content: renderHomePage({ categories, products: allProducts, initialQuery: query }),
+      content: renderHomePage({ categories, products: publicProducts, initialQuery: query }),
     });
     return sendHtml(res, 200, html);
   }
@@ -53,17 +65,17 @@ export async function handlePageRoute(req, res, url, db) {
     if (!cat) {
       return sendNotFound(res, user, categories);
     }
-    const allProducts = await listProducts(db);
-    const seriesProducts = allProducts.filter((p) => p.category_slug === catSlug);
+    const seriesProducts = publicProducts.filter((p) => p.category_slug === catSlug);
+    if (!seriesProducts.length) return sendNotFound(res, user, categories);
     const requestedSku = url.searchParams.get('sku');
-    const selectedProduct =
-      (requestedSku && seriesProducts.find((p) => p.slug === requestedSku)) ||
-      seriesProducts.find((p) => Number(p.stock) > 0) ||
-      seriesProducts[0];
+    const selectedProduct = requestedSku !== null
+      ? seriesProducts.find(p => p.slug === requestedSku)
+      : seriesProducts.find(p => p.stock > 0) || seriesProducts[0];
+    if (!selectedProduct) return sendNotFound(res, user, categories);
 
     const metaTags = buildMetaTags({
       title: `${cat.name}系列 - ${selectedProduct ? selectedProduct.title : '在线选购'}`,
-      description: `${cat.subtitle}。共 ${seriesProducts.length} 款规格可切换勾选，查看详细权益、交付方式与实时报价。`,
+      description: `${cat.name}系列共 ${seriesProducts.length} 项规格，可查看购买条件、价格与当前可购状态。`,
       keywords: `${cat.name}系列,${seriesProducts.map((p) => p.title).join(',')}`,
       canonicalPath: `/item/${cat.slug}`,
     });
@@ -74,7 +86,7 @@ export async function handlePageRoute(req, res, url, db) {
       activeNav: cat.slug,
       categories,
       bootData: {
-        products: allProducts,
+        products: seriesProducts.map(forSearch),
         providers: getCheckoutProviders(),
         activeCategory: cat.slug,
         wechatQrImage: config.wechatQrImage,
@@ -94,13 +106,12 @@ export async function handlePageRoute(req, res, url, db) {
   const productMatch = pathname.match(/^\/product\/([a-z0-9_-]+)$/);
   if (productMatch) {
     const slug = productMatch[1];
-    const product = await getProductBySlug(db, slug);
+    const product = publicProducts.find(row => row.slug === slug);
     if (!product) {
       return sendNotFound(res, user, categories);
     }
     const cat = categories.find((c) => c.slug === product.category_slug);
-    const allProducts = await listProducts(db);
-    const seriesProducts = allProducts.filter((p) => p.category_slug === product.category_slug);
+    const seriesProducts = publicProducts.filter((p) => p.category_slug === product.category_slug);
 
     const metaTags = buildMetaTags({
       title: `${product.title} - ￥${product.price_cny}`,
@@ -116,7 +127,7 @@ export async function handlePageRoute(req, res, url, db) {
       activeNav: product.category_slug,
       categories,
       bootData: {
-        products: allProducts,
+        products: seriesProducts.map(forSearch),
         providers: getCheckoutProviders(),
         activeCategory: product.category_slug,
         wechatQrImage: config.wechatQrImage,
@@ -134,7 +145,6 @@ export async function handlePageRoute(req, res, url, db) {
   }
 
   if (pathname === '/orders') {
-    const allProducts = await listProducts(db);
     const initialOrderNo = url.searchParams.get('orderNo') || '';
     let myOrders = [];
     if (user) {
@@ -152,7 +162,7 @@ export async function handlePageRoute(req, res, url, db) {
       activeNav: 'orders',
       categories,
       bootData: {
-        products: allProducts,
+        products: publicProducts.map(forSearch),
         providers: getCheckoutProviders(),
         wechatQrImage: config.wechatQrImage,
         alipayQrImage: config.alipayQrImage,
@@ -164,8 +174,8 @@ export async function handlePageRoute(req, res, url, db) {
   }
 
   if (pathname === '/auth') {
-    const redirectTo = url.searchParams.get('redirect') || '/';
-    const allProducts = await listProducts(db);
+    const redirect = url.searchParams.get('redirect') || '/';
+    const redirectTo = /^\/(?![\/\\])[^\\\s]*$/.test(redirect) ? redirect : '/';
     const metaTags = buildMetaTags({
       title: '用户登录与注册',
       description: '登录或注册 AetherAI 智算严选账户，统一管理您的 Gemini、GPT、Claude、谷歌与 Muse 订单。',
@@ -177,38 +187,29 @@ export async function handlePageRoute(req, res, url, db) {
       user,
       activeNav: 'auth',
       categories,
-      bootData: {
-        products: allProducts,
-        providers: getCheckoutProviders(),
-        wechatQrImage: config.wechatQrImage,
-        alipayQrImage: config.alipayQrImage,
-        qrListenerEnabled: Boolean(config.qrListenerSecret),
-      },
       content: renderAuthPage({ user, redirectTo }),
     });
     return sendHtml(res, 200, html);
   }
 
   if (pathname === '/admin') {
-    const allProducts = await listProducts(db);
+    const allProducts = user?.role === 'admin' ? await listProducts(db) : [];
     const activeTab = url.searchParams.get('tab') === 'products' ? 'products' : 'orders';
     let stats = { totalRevenue: 0, totalOrders: 0, pendingFulfillment: 0, totalUsers: 0 };
     let orders = [];
     if (user && user.role === 'admin') {
-      const revRow = await db.get("SELECT COALESCE(SUM(total_cny), 0) AS total FROM orders WHERE status IN ('paid', 'delivered')");
-      const cntRow = await db.get('SELECT COUNT(*) AS cnt FROM orders');
-      const pendRow = await db.get("SELECT COUNT(*) AS cnt FROM orders WHERE status IN ('verifying', 'paid')");
-      const usersRow = await db.get('SELECT COUNT(*) AS cnt FROM users');
-      stats = {
-        totalRevenue: Number(revRow?.total || 0),
-        totalOrders: Number(cntRow?.cnt || 0),
-        pendingFulfillment: Number(pendRow?.cnt || 0),
-        totalUsers: Number(usersRow?.cnt || 0),
-      };
-      const orderRows = await db.all('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100');
-      orders = await Promise.all(orderRows.map((o) => getOrderWithItems(db, o)));
+      const [totals, rows] = await Promise.all([
+        db.get(`SELECT COALESCE(SUM(CASE WHEN status IN ('paid','delivered') THEN total_cny ELSE 0 END),0) AS totalRevenue,
+          COUNT(*) AS totalOrders, COUNT(CASE WHEN status IN ('verifying','paid') THEN 1 END) AS pendingFulfillment,
+          (SELECT COUNT(*) FROM users) AS totalUsers FROM orders`),
+        db.all('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100')
+      ]);
+      stats = totals;
+      const items = rows.length ? await db.all(
+        'SELECT * FROM order_items WHERE order_id IN (' + rows.map(() => '?').join(',') + ') ORDER BY id',
+        rows.map(row=>row.id)) : [];
+      orders = rows.map(row=>({...row,items:items.filter(i=>i.order_id===row.id)}));
     }
-    const syncStatus = user && user.role === 'admin' ? await getXihuSyncStatus(db) : null;
     const metaTags = buildMetaTags({
       title: '商家管理后台',
       description: '订单发货、库存管理与支付通道配置后台。',
@@ -221,13 +222,13 @@ export async function handlePageRoute(req, res, url, db) {
       activeNav: 'admin',
       categories,
       bootData: {
-        products: allProducts,
+        products: publicProducts.map(forSearch),
         providers: getCheckoutProviders(),
         wechatQrImage: config.wechatQrImage,
         alipayQrImage: config.alipayQrImage,
         qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
-      content: renderAdminPage({ user, stats, orders, products: allProducts, categories, providers: PAYMENT_PROVIDERS, syncStatus, activeTab }),
+      content: renderAdminPage({ user, stats, orders, products: allProducts, categories, providers: PAYMENT_PROVIDERS, activeTab }),
     });
     return sendHtml(res, 200, html);
   }

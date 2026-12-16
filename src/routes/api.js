@@ -18,7 +18,7 @@ import {
   verifyQrListenerRequest,
   verifyWebhookSignature,
 } from '../payment.js';
-import { getCurrentShanghaiSlot, getXihuSyncStatus, syncXihuInventory } from '../xihu-sync.js';
+import { manualDelivery, manualEta, needsReview, storefrontProduct, validStock } from '../fulfillment.js';
 import { generateOrderNo, isValidEmail, readJsonBody, sendJson } from '../utils.js';
 
 async function requireAuth(db, req, res) {
@@ -217,9 +217,9 @@ export async function handleApiRoute(req, res, url, db) {
     if (method === 'GET' && pathname === '/api/products') {
       const categorySlug = url.searchParams.get('category') || 'all';
       const query = url.searchParams.get('q') || '';
-      const categories = await listCategories(db);
+      const categories = await listCategories(db, { listedOnly: true });
       const products = await listProducts(db, { categorySlug, query });
-      return sendJson(res, 200, { ok: true, categories, products });
+      return sendJson(res, 200, { ok: true, categories, products:products.map(storefrontProduct) });
     }
 
     if (method === 'POST' && pathname === '/api/orders') {
@@ -227,7 +227,7 @@ export async function handleApiRoute(req, res, url, db) {
       const body = await readJsonBody(req);
       const rawItems = Array.isArray(body.items) ? body.items : [];
       const contactEmail = String(body.contactEmail || (user ? user.email : '')).trim().toLowerCase();
-      const targetAccount = String(body.targetAccount || '').trim();
+      if (body.targetAccount) return sendJson(res, 400, {ok:false,error:'人工发货无需提交目标账号信息'});
       const paymentProvider = String(body.paymentProvider || config.payment.defaultProvider).trim();
       const rawPin = String(body.lookupPin || '').trim();
       const lookupPin = rawPin || String(crypto.randomInt(100000, 999999));
@@ -260,7 +260,13 @@ export async function handleApiRoute(req, res, url, db) {
           if (!product) {
             throw Object.assign(new Error('所选商品不存在或已下架'), { status: 404 });
           }
-          if (Number(product.stock) <= 0) {
+          if (needsReview(product)) {
+            throw Object.assign(new Error('交付方式待安全复核，暂不可下单'), { status: 409 });
+          }
+          if (!validStock(product.stock)) {
+            throw Object.assign(new Error('库存待核，暂不可下单'), { status: 409 });
+          }
+          if (product.stock === 0) {
             throw Object.assign(new Error(`「${product.title}」已售罄，暂不可下单`), { status: 409 });
           }
           if (product.stock < reqItem.quantity) {
@@ -281,7 +287,7 @@ export async function handleApiRoute(req, res, url, db) {
             order_no, user_id, contact_email, lookup_pin, target_account,
             payment_provider, total_cny, status
           ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
-          [orderNo, user ? user.id : null, contactEmail, lookupPin, targetAccount, paymentProvider, totalCny]
+          [orderNo, user ? user.id : null, contactEmail, lookupPin, '', paymentProvider, totalCny]
         );
         const orderId = Number(orderRes.lastInsertRowid);
 
@@ -296,7 +302,7 @@ export async function handleApiRoute(req, res, url, db) {
               item.product.id,
               item.product.title,
               item.product.category_slug,
-              item.product.delivery_type,
+              manualDelivery,
               item.product.price_cny,
               item.quantity,
               item.subtotal,
@@ -558,7 +564,7 @@ export async function handleApiRoute(req, res, url, db) {
       const orderRows = await db.all('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100');
       const orders = await Promise.all(orderRows.map((row) => getOrderWithItems(db, row)));
       const products = await listProducts(db);
-      const syncStatus = await getXihuSyncStatus(db);
+      const syncStatus = null;
       return sendJson(res, 200, {
         ok: true,
         stats,
@@ -567,26 +573,6 @@ export async function handleApiRoute(req, res, url, db) {
         providers: PAYMENT_PROVIDERS,
         syncStatus,
       });
-    }
-
-    if (method === 'POST' && pathname === '/api/admin/sync-xihu') {
-      const admin = await requireAdmin(db, req, res);
-      if (!admin) return;
-      const { slotKey } = getCurrentShanghaiSlot();
-      const summary = await syncXihuInventory(db, { slot: slotKey });
-      return sendJson(res, 200, { ok: true, summary });
-    }
-
-    if ((method === 'POST' || method === 'GET') && pathname === '/api/cron/sync-xihu') {
-      if (config.cronSecret) {
-        const provided = req.headers['x-cron-secret'] || url.searchParams.get('secret') || '';
-        if (provided !== config.cronSecret) {
-          return sendJson(res, 401, { ok: false, error: 'Unauthorized cron trigger' });
-        }
-      }
-      const { slotKey } = getCurrentShanghaiSlot();
-      const summary = await syncXihuInventory(db, { slot: slotKey });
-      return sendJson(res, 200, { ok: true, summary });
     }
 
     const confirmPaidMatch = pathname.match(/^\/api\/admin\/orders\/([A-Za-z0-9_-]+)\/confirm-paid$/);
@@ -671,11 +657,11 @@ export async function handleApiRoute(req, res, url, db) {
       const categorySlug = String(body.category_slug || '').trim();
       const priceCny = Number(body.price_cny);
       const originalPriceCny = body.original_price_cny !== undefined && body.original_price_cny !== '' ? Number(body.original_price_cny) : 0;
-      const stock = body.stock !== undefined && body.stock !== '' ? Number.parseInt(body.stock, 10) : 50;
-      const deliveryType = body.delivery_type === 'direct_recharge' ? 'direct_recharge' : 'auto_card';
+      const stock = body.stock;
+      const deliveryType = manualDelivery;
       const shortSpecLabel = String(body.short_spec_label || title).trim();
       const badge = String(body.badge || '').trim();
-      const etaText = String(body.eta_text || (deliveryType === 'direct_recharge' ? '通常 5~15 分钟完成' : '付款后自动发货')).trim();
+      const etaText = manualEta;
       const summary = String(body.summary || title).trim();
 
       if (title.length < 1 || title.length > 120) {
@@ -688,7 +674,7 @@ export async function handleApiRoute(req, res, url, db) {
       if (!Number.isFinite(priceCny) || priceCny <= 0 || !Number.isFinite(originalPriceCny) || originalPriceCny < 0) {
         return sendJson(res, 400, { ok: false, error: '商品价格必须大于 0' });
       }
-      if (!Number.isInteger(stock) || stock < 0) {
+      if (!validStock(stock)) {
         return sendJson(res, 400, { ok: false, error: '库存必须为大于等于 0 的整数' });
       }
 
@@ -755,27 +741,25 @@ export async function handleApiRoute(req, res, url, db) {
       const categorySlug = body.category_slug !== undefined ? String(body.category_slug).trim() : product.category_slug;
       const title = body.title !== undefined ? String(body.title).trim() : product.title;
       const shortSpecLabel = body.short_spec_label !== undefined ? String(body.short_spec_label).trim() : product.short_spec_label;
-      const deliveryType =
-        body.delivery_type !== undefined
-          ? body.delivery_type === 'direct_recharge'
-            ? 'direct_recharge'
-            : 'auto_card'
-          : product.delivery_type;
-      const etaText = body.eta_text !== undefined ? String(body.eta_text).trim() : product.eta_text;
+      const deliveryType = body.delivery_type === manualDelivery ? manualDelivery : product.delivery_type;
+      const etaText = body.delivery_type === manualDelivery ? manualEta : product.eta_text;
       const priceCny = body.price_cny !== undefined ? Number(body.price_cny) : product.price_cny;
       const originalPriceCny =
         body.original_price_cny !== undefined && body.original_price_cny !== ''
           ? Number(body.original_price_cny)
           : product.original_price_cny;
-      const stock = body.stock !== undefined ? Number.parseInt(body.stock, 10) : product.stock;
-      const isActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : product.is_active;
+      if (product.is_active !== 1 || (body.is_active !== undefined && Number(body.is_active) !== 1) ||
+          (body.expectedStock !== undefined && body.expectedStock !== product.stock)) {
+        return sendJson(res, 409, { ok: false, error: '商品状态或库存已变化，请刷新后核对' });
+      }
+      const stock = body.stock !== undefined ? body.stock : product.stock;
       const badge = body.badge !== undefined ? String(body.badge).trim() : product.badge;
       const summary = body.summary !== undefined ? String(body.summary).trim() : product.summary;
 
       if (!title || title.length > 120) {
         return sendJson(res, 400, { ok: false, error: '商品名称不合法' });
       }
-      if (!Number.isFinite(priceCny) || priceCny <= 0 || !Number.isInteger(stock) || stock < 0) {
+      if (!Number.isFinite(priceCny) || priceCny <= 0 || !validStock(stock)) {
         return sendJson(res, 400, { ok: false, error: '价格或库存数值不合法' });
       }
 
@@ -802,12 +786,12 @@ export async function handleApiRoute(req, res, url, db) {
         detailSectionsJson = JSON.stringify(lines.length ? [{ title: '商品详情与说明', items: lines }] : []);
       }
 
-      await db.run(
+      const updated = await db.run(
         `UPDATE products
          SET category_slug = ?, title = ?, short_spec_label = ?, badge = ?, delivery_type = ?,
-             eta_text = ?, price_cny = ?, original_price_cny = ?, stock = ?, is_active = ?,
+             eta_text = ?, price_cny = ?, original_price_cny = ?, stock = ?,
              summary = ?, features_json = ?, detail_sections_json = ?
-         WHERE id = ?`,
+         WHERE id = ? AND slug = ? AND is_active = 1 AND stock = ?`,
         [
           categorySlug,
           title,
@@ -818,13 +802,15 @@ export async function handleApiRoute(req, res, url, db) {
           priceCny,
           originalPriceCny,
           stock,
-          isActive,
           summary,
           featuresJson,
           detailSectionsJson,
           productId,
+          product.slug,
+          product.stock,
         ]
       );
+      if (updated.changes !== 1) return sendJson(res, 409, { ok:false, error:'商品已变化，请刷新后核对' });
       return sendJson(res, 200, { ok: true });
     }
 
@@ -836,15 +822,10 @@ export async function handleApiRoute(req, res, url, db) {
       if (!product) {
         return sendJson(res, 404, { ok: false, error: '商品不存在' });
       }
-      const refRow = await db.get('SELECT COUNT(*) AS cnt FROM order_items WHERE product_id = ?', [productId]);
-      if (Number(refRow?.cnt || 0) > 0) {
-        await db.run('UPDATE products SET is_active = 0, slug = ? WHERE id = ?', [
-          `archived-${productId}-${Date.now()}`,
-          productId,
-        ]);
-      } else {
-        await db.run('DELETE FROM products WHERE id = ?', [productId]);
-      }
+      // Manual withdrawal keeps the stable key and all history. Bulk retirement uses its own reviewed channel.
+      const hidden = await db.run('UPDATE products SET is_active = 0 WHERE id = ? AND slug = ? AND is_active = 1 AND stock = ?',
+        [productId, product.slug, product.stock]);
+      if (hidden.changes !== 1) return sendJson(res, 409, { ok:false, error:'商品已变化，请刷新后核对' });
       return sendJson(res, 200, { ok: true });
     }
 

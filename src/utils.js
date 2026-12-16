@@ -113,6 +113,7 @@ export function sendHtml(res, statusCode, html, extraHeaders = {}) {
     'Content-Type': 'text/html; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Cache-Control': 'private, no-store',
     ...extraHeaders,
   });
   res.end(html);

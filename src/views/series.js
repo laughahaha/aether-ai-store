@@ -3,7 +3,6 @@ import { getCategoryIconSvg } from './layout.js';
 
 export function renderSeriesPage({ category, seriesProducts, selectedProduct, allCategories }) {
   const current = selectedProduct || seriesProducts[0];
-  const isDirect = current.delivery_type === 'direct_recharge';
   const isSoldOut = Number(current.stock) <= 0;
   const discount =
     current.original_price_cny > current.price_cny
@@ -16,7 +15,7 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
   <section class="series-workspace-section" style="--card-accent:${escapeHtml(category.accent || '#60a5fa')}">
     <div class="container">
       <div class="workspace-topbar">
-        <a href="/" class="back-link">← 返回全部在售服务</a>
+        <a href="/" class="back-link">← 返回商品目录</a>
         <nav class="breadcrumbs" aria-label="面包屑导航">
           <a href="/">商店</a>
           <span>/</span>
@@ -31,10 +30,10 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
         <div class="workspace-main">
           <div class="detail-hero-card glass-card">
             <div class="detail-status-pills">
-              <span class="delivery-tag ${isDirect ? 'tag-direct' : 'tag-auto'}" id="wsDeliveryPill">
-                ${isDirect ? '直充代办' : '库存自动秒发'}
+              <span class="delivery-tag tag-direct" id="wsDeliveryPill">
+                售后人工发货
               </span>
-              <span class="eta-pill" id="wsEtaPill">${escapeHtml(current.eta_text || '付款后自动发货')}</span>
+              <span class="eta-pill" id="wsEtaPill">${escapeHtml(current.eta_text || '核实到账后由售后安排发货')}</span>
               ${current.badge ? `<span class="product-badge" id="wsBadgePill">${escapeHtml(current.badge)}</span>` : '<span class="product-badge" id="wsBadgePill" hidden></span>'}
             </div>
 
@@ -42,7 +41,7 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
               <span class="detail-series-icon">${getCategoryIconSvg(category.slug)}</span>
               <div>
                 <div class="detail-series-kicker">${escapeHtml(category.name)}系列 · 在线选购</div>
-                <h1 class="ws-product-title" id="wsProductTitle">${escapeHtml(current.title)}${isSoldOut ? '（售罄）' : ''}</h1>
+                <h1 class="ws-product-title" id="wsProductTitle">${escapeHtml(current.title)}${current.unavailable ? '（' + escapeHtml(current.unavailable) + '）' : ''}</h1>
               </div>
             </div>
 
@@ -55,15 +54,15 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
             <div class="ws-meta-grid">
               <div class="ws-meta-item">
                 <small>交付方式</small>
-                <strong id="wsMetaDelivery">${isDirect ? '账号直充 / 邀组' : '自动发卡'}</strong>
+                <strong id="wsMetaDelivery">售后人工发货</strong>
               </div>
               <div class="ws-meta-item">
                 <small>预计时效</small>
-                <strong id="wsMetaEta">${escapeHtml(current.eta_text || '付款后自动发货')}</strong>
+                <strong id="wsMetaEta">${escapeHtml(current.eta_text || '核实到账后由售后安排发货')}</strong>
               </div>
               <div class="ws-meta-item">
                 <small>当前状态</small>
-                <strong id="wsMetaStatus" class="${isSoldOut ? 'status-text-rose' : 'status-text-emerald'}">${isSoldOut ? '售罄' : isDirect ? '正常接单' : `现货 ${current.stock} 份`}</strong>
+                <strong id="wsMetaStatus" class="${isSoldOut ? 'status-text-rose' : 'status-text-emerald'}">${current.unavailable || '可下单'}</strong>
               </div>
             </div>
           </div>
@@ -94,22 +93,21 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
               </div>
               <div class="purchase-stock-line">
                 <span class="${isSoldOut ? 'status-pill-soldout' : 'status-pill-inline'}" id="wsStockBadge">
-                  <span class="${isSoldOut ? 'dot-rose' : 'dot-emerald'}"></span>${isSoldOut ? '售罄' : isDirect ? '实时受理中' : `现货 ${current.stock} 件`}
+                  <span class="${isSoldOut ? 'dot-rose' : 'dot-emerald'}"></span>${current.unavailable || '可下单'}
                 </span>
-                <span class="eta-text-muted" id="wsSidebarEta">${escapeHtml(current.eta_text || '付款后自动发货')}</span>
+                <span class="eta-text-muted" id="wsSidebarEta">${escapeHtml(current.eta_text || '核实到账后由售后安排发货')}</span>
               </div>
             </div>
 
             <div class="spec-selector-block">
               <div class="spec-selector-head">
                 <strong>选择商品规格</strong>
-                <span>${seriesProducts.length} 个选项（点击切换勾选）</span>
+                <span>${seriesProducts.length} 项规格 · 可购 ${seriesProducts.filter(p => p.stock > 0).length} 项</span>
               </div>
               <div class="spec-option-list" id="specOptionList" role="radiogroup" aria-label="选择${escapeHtml(category.name)}系列产品">
                 ${seriesProducts
                   .map((p) => {
                     const active = p.id === current.id;
-                    const pDirect = p.delivery_type === 'direct_recharge';
                     const pSoldOut = Number(p.stock) <= 0;
                     return `
                     <button
@@ -124,12 +122,12 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
                       <span class="spec-option-info">
                         <span class="spec-option-title">
                           <span>${escapeHtml(p.title)}</span>
-                          ${pSoldOut ? '<span class="soldout-pill">售罄</span>' : ''}
+                          ${p.unavailable ? '<span class="soldout-pill">' + escapeHtml(p.unavailable) + '</span>' : ''}
                         </span>
                         <span class="spec-option-sub">
-                          <span>${pSoldOut ? '售罄' : pDirect ? '直充 / 实时受理' : `余 ${p.stock}`}</span>
+                          <span>${p.unavailable || '可下单'}</span>
                           <span>·</span>
-                          <span>${escapeHtml(p.eta_text || '自动发货')}</span>
+                          <span>${escapeHtml(p.eta_text || '售后人工发货')}</span>
                         </span>
                       </span>
                       <span class="spec-option-price">
@@ -166,7 +164,7 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
 
             <div class="purchase-cta-stack">
               <button type="button" class="btn-primary btn-block" id="wsBuyNowBtn" data-product-id="${current.id}" ${isSoldOut ? 'disabled' : ''}>
-                ${isSoldOut ? '已售罄 · 暂不可下单' : '立即购买'}
+                ${current.unavailable ? current.unavailable + ' · 暂不可下单' : '立即购买'}
               </button>
             </div>
           </div>
@@ -174,7 +172,7 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
       </div>
 
       <div class="other-series-bar">
-        <span class="other-series-label">切换其他在售系列：</span>
+        <span class="other-series-label">切换其他系列：</span>
         <div class="other-series-links">
           ${otherCategories
             .map((c) => `<a href="/item/${escapeHtml(c.slug)}" class="cat-pill">${escapeHtml(c.name)}系列</a>`)

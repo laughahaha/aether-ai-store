@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { assets, assetVersion } from './src/assets.js';
 import { config, ROOT_DIR } from './src/config.js';
 import { getDb, listCategories, listProducts } from './src/db.js';
 import { handleApiRoute } from './src/routes/api.js';
 import { handlePageRoute } from './src/routes/pages.js';
 import { generateRobotsTxt, generateSitemapXml } from './src/seo.js';
-import { startXihuSyncScheduler } from './src/xihu-sync.js';
 
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 
@@ -21,7 +22,22 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
 };
 
-function tryServeStatic(res, pathname) {
+const compressed = new Map();
+function tryServeStatic(req, res, url) {
+  const {pathname} = url;
+  if (assets.has(pathname) && url.searchParams.get('v') === assetVersion) {
+    const type = MIME_TYPES[path.extname(pathname)];
+    const gzip = /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding'] || '');
+    const key = pathname + (gzip ? ':gzip' : '');
+    if (!compressed.has(key)) {
+      const bytes = assets.get(pathname);
+      compressed.set(key, gzip ? gzipSync(bytes) : bytes);
+    }
+    res.writeHead(200, {'Content-Type':type, 'Cache-Control':'public, max-age=31536000, immutable',
+      'Vary':'Accept-Encoding', ...(gzip ? {'Content-Encoding':'gzip'} : {})});
+    res.end(compressed.get(key));
+    return true;
+  }
   if (!pathname || pathname === '/') return false;
   const safePath = path.normalize(pathname).replace(/^(\.\.[/\\])+/, '');
   const fullPath = path.join(PUBLIC_DIR, safePath);
@@ -30,7 +46,7 @@ function tryServeStatic(res, pathname) {
 
   const ext = path.extname(fullPath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-  const cacheControl = 'no-cache, must-revalidate';
+  const cacheControl = pathname.startsWith('/images/') ? 'private, no-store' : 'no-cache, must-revalidate';
   res.writeHead(200, {
     'Content-Type': contentType,
     'Cache-Control': cacheControl,
@@ -39,8 +55,7 @@ function tryServeStatic(res, pathname) {
   return true;
 }
 
-const db = await getDb();
-const stopSyncScheduler = startXihuSyncScheduler(db);
+let db;
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -54,14 +69,23 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (pathname === '/sitemap.xml') {
-      const [categories, products] = await Promise.all([listCategories(db), listProducts(db)]);
-      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=1800' });
-      res.end(generateSitemapXml(categories, products));
+    if (tryServeStatic(req, res, url)) return;
+
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (pathname === '/api/cron/sync-xihu' || pathname === '/api/admin/sync-xihu') {
+      res.writeHead(410, {'Content-Type':'application/json; charset=utf-8'});
+      res.end(JSON.stringify({ok:false,error:'外部库存同步已停用'}));
       return;
     }
-
-    if (tryServeStatic(res, pathname)) {
+    if (pathname === '/auth' && !req.headers.cookie) {
+      await handlePageRoute(req, res, url, null);
+      return;
+    }
+    db = await getDb();
+    if (pathname === '/sitemap.xml') {
+      const [categories, products] = await Promise.all([listCategories(db), listProducts(db)]);
+      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(generateSitemapXml(categories, products));
       return;
     }
 
@@ -82,14 +106,12 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(config.port, config.host, () => {
   console.log(`[AetherAI Store] Running at ${config.siteUrl} (listening on ${config.host}:${config.port})`);
-  console.log(`[AetherAI Store] Storage mode: ${db.kind}${db.kind === 'local-sqlite' ? ` (${config.dbPath})` : ''}`);
 });
 
 function shutdown() {
-  stopSyncScheduler?.();
   server.close(() => {
     try {
-      db.close();
+      db?.close();
     } catch {
       // ignore close errors
     }

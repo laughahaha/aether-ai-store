@@ -1,11 +1,2 @@
-import { getDb } from '../src/db.js';
-import { getCurrentShanghaiSlot, syncXihuInventory } from '../src/xihu-sync.js';
-
-const db = await getDb();
-try {
-  const { slotKey } = getCurrentShanghaiSlot();
-  const summary = await syncXihuInventory(db, { slot: slotKey });
-  console.log('[XIHU CLI Sync Result]', JSON.stringify(summary, null, 2));
-} finally {
-  db.close();
-}
+// Kept as a no-op for older deployment jobs. Never initialize storage or fetch external stock.
+console.log('External stock sync disabled. Store inventory is managed locally.');
