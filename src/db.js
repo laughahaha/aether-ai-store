@@ -575,9 +575,20 @@ const INITIAL_PRODUCTS = [
 let dbInstance = null;
 let dbInitPromise = null;
 
+// Only a local development store may bootstrap SQLite. Check before the
+// adapter constructor can create a directory, file or WAL.
+function requiresTurso() {
+  return process.env.RENDER === 'true' || !!process.env.RENDER_SERVICE_ID ||
+    process.env.NODE_ENV === 'production' || !!config.tursoUrl || !!config.tursoToken ||
+    !['localhost', '127.0.0.1', '[::1]'].includes(new URL(config.siteUrl).hostname);
+}
+
 export async function getDb() {
   if (dbInstance) return dbInstance;
   if (dbInitPromise) return dbInitPromise;
+  if (requiresTurso() && (!config.tursoUrl.trim() || !config.tursoToken.trim())) {
+    throw new Error('生产存储配置不完整，已停止初始化');
+  }
 
   dbInitPromise = (async () => {
     const db = createDbAdapter({
@@ -599,10 +610,22 @@ export async function getDb() {
   return dbInitPromise;
 }
 
-// For an already provisioned store, a read-only probe avoids replaying boot DDL,
-// category updates and seed checks on every remote wake. Missing objects fall
-// through to the existing initialization path. Never treat a network error as a new DB.
 export async function prepareStore(db) {
+  // Remote startup is read-only, even if schema objects or legacy markers
+  // are missing. Never run migrations, seeds or role updates in production.
+  if (requiresTurso() || db.kind === 'turso-http') {
+    if (db.kind !== 'turso-http') throw new Error('生产数据库为空或存储类型不符');
+    const state = await db.get(`SELECT
+      (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN
+        ('users','sessions','products','categories','orders','order_items','app_settings'))=7
+      AND EXISTS (SELECT short_spec_label, eta_text, detail_sections_json, purchase_note FROM products)
+      AND EXISTS (SELECT 1 FROM categories) AS ready`)
+      .catch(() => { throw new Error('生产存储只读检查失败'); });
+    if (state?.ready !== 1) throw new Error('生产数据库为空或结构不完整');
+    return;
+  }
+
+  // Local development only.
   let ready;
   try {
     const admins = config.adminEmails;
@@ -625,10 +648,6 @@ export async function prepareStore(db) {
   // Only a brand-new database may receive demo inventory. An empty existing
   // table or a missing seed marker is never evidence of available stock.
   const schema = await db.get("SELECT COUNT(*) AS cnt FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
-  if (schema?.cnt === 0 && (process.env.RENDER === 'true' || process.env.NODE_ENV === 'production' ||
-      config.tursoUrl || !['localhost','127.0.0.1','[::1]'].includes(new URL(config.siteUrl).hostname))) {
-    throw new Error('商城数据库为空，请核验持久化与备份。未写入演示库存。');
-  }
   await initSchema(db);
   await seedDatabase(db, schema?.cnt === 0);
 }
