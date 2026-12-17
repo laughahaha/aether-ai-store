@@ -144,8 +144,7 @@ export function buildProductJsonLd(product) {
 }
 
 function offerAvailability(product) {
-  if (product.review_hold || product.stock === null) return 'https://schema.org/OutOfStock';
-  return product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
+  return product.available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
 }
 
 export function generateSitemapXml(categories, products) {

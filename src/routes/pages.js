@@ -14,9 +14,9 @@ import { catalogFor, categories as releaseCategories } from '../catalog.js';
 
 // List and session lookups do not depend on each other. Never cache either result.
 function forSearch({id, slug, title, category_slug, category_name, category_accent, summary,
-  seo_keywords, short_spec_label, stock, price_cny, original_price_cny, badge, review_hold, unavailable, quote}) {
+  seo_keywords, short_spec_label, available, price_cny, original_price_cny, badge, review_hold, unavailable, quote}) {
   return {id, slug, title, category_slug, category_name, category_accent, summary,
-    seo_keywords, short_spec_label, stock, price_cny, original_price_cny, badge, review_hold, unavailable, quote};
+    seo_keywords, short_spec_label, available, price_cny, original_price_cny, badge, review_hold, unavailable, quote};
 }
 
 export async function handlePageRoute(req, res, url, db) {
@@ -25,7 +25,7 @@ export async function handlePageRoute(req, res, url, db) {
   const [user, categories, listing] = await Promise.all([
     getCurrentUser(db, req),
     pathname === '/admin' ? listCategories(db) : releaseCategories,
-    catalogPage ? listProducts(db).then(catalogFor) : null,
+    catalogPage ? listProducts(db,{includeInactive:true}).then(catalogFor) : null,
   ]);
   const publicProducts = listing?.products || [];
 

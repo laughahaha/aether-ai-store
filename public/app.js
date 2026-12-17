@@ -103,11 +103,11 @@
     const pid = Number(productId);
     const product = productMap.get(pid);
     if (!product) return;
-    if (Number(product.stock) <= 0) {
-      showToast(`「${product.title}」${product.unavailable || "暂无库存"}，暂不可下单`);
+    if (!product.available) {
+      showToast(`「${product.title}」${product.unavailable || "暂不可购"}，暂不可下单`);
       return;
     }
-    activeOrderDraft = { productId: pid, quote:product.quote, quantity: Math.max(1, Math.min(50, qty)) };
+    activeOrderDraft = { requestId:crypto.randomUUID(), productId: pid, quote:product.quote, quantity: Math.max(1, Math.min(50, qty)) };
     activeCheckoutResult = null;
     openCheckoutDrawer();
   }
@@ -189,10 +189,7 @@
           <label for="checkoutEmail">接收通知与查单邮箱 *</label>
           <input id="checkoutEmail" type="email" required value="${escapeHtml(defaultEmail)}" placeholder="name@example.com" />
         </div>
-        <div class="form-field">
-          <label for="checkoutPin">自定义 6 位查单安全码（可选，留空自动生成）</label>
-          <input id="checkoutPin" type="text" maxlength="12" placeholder="例如：886622" />
-        </div>
+        <p class="support-safe">联系售后 QQ 只需订单号。请勿向任何人发送登录信息或查单码。</p>
         <div class="form-field">
           <label>选择支付渠道</label>
           <div class="provider-select-list">${providersHtml}</div>
@@ -238,10 +235,10 @@
       }
 
       try {
+        const {requestId,...line} = activeOrderDraft;
         const payload = {
-          items: [activeOrderDraft],
+          requestId, items: [line],
           contactEmail: document.getElementById('checkoutEmail')?.value || '',
-          lookupPin: document.getElementById('checkoutPin')?.value || '',
           paymentProvider: selectedProvider,
         };
         const res = await apiRequest('/api/orders', {
@@ -673,7 +670,7 @@
 
       homeSearchResultsGrid.innerHTML = matches
         .map((p) => {
-          const isSoldOut = Number(p.stock) <= 0;
+          const isSoldOut = !p.available;
           return `
           <article class="product-card glass-card ${isSoldOut ? 'is-soldout' : ''}" style="--card-accent:${escapeHtml(p.category_accent || '#60a5fa')}">
             <div class="product-card-top">
@@ -763,7 +760,7 @@
 
     function renderWorkspaceProduct(p) {
       selectedProduct = p;
-      const isSoldOut = Number(p.stock) <= 0;
+      const isSoldOut = !p.available;
       const eta = p.eta_text || '核实到账后由售后安排发货';
       const discount =
         p.original_price_cny > p.price_cny

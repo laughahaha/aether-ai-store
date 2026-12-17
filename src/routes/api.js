@@ -20,7 +20,7 @@ import {
 } from '../payment.js';
 import { manualDelivery, manualEta, validStock } from '../fulfillment.js';
 import { catalogFor, categories } from '../catalog.js';
-import { generateOrderNo, isValidEmail, readJsonBody, sendJson } from '../utils.js';
+import { isValidEmail, readJsonBody, sendJson } from '../utils.js';
 
 async function requireAuth(db, req, res) {
   const user = await getCurrentUser(db, req);
@@ -219,7 +219,7 @@ export async function handleApiRoute(req, res, url, db) {
       const categorySlug = url.searchParams.get('category') || 'all';
       const query = url.searchParams.get('q') || '';
       const term = query.trim().toLowerCase().replaceAll('cluade','claude');
-      const products = catalogFor(await listProducts(db)).products.filter(p =>
+      const products = catalogFor(await listProducts(db,{includeInactive:true})).products.filter(p =>
         (categorySlug === 'all' || categorySlug === p.category_slug) &&
         [p.title,p.short_spec_label,p.category_name,p.summary,p.seo_keywords].join(' ').toLowerCase().includes(term));
       return sendJson(res, 200, { ok: true, categories, products });
@@ -228,17 +228,25 @@ export async function handleApiRoute(req, res, url, db) {
     if (method === 'POST' && pathname === '/api/orders') {
       const user = await getCurrentUser(db, req);
       const body = await readJsonBody(req);
+      // Only accept the checkout schema. No account fields, free text or buyer-selected PIN.
+      const allowed = ['requestId','items','contactEmail','paymentProvider'];
+      if (!body || Object.keys(body).some(k=>!allowed.includes(k)) ||
+          typeof body.requestId !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.requestId) ||
+          (body.contactEmail !== undefined && typeof body.contactEmail !== 'string') ||
+          (body.paymentProvider !== undefined && typeof body.paymentProvider !== 'string')) {
+        return sendJson(res,400,{ok:false,error:'请刷新页面重新选择商品，仅填写查单邮箱'});
+      }
       const rawItems = Array.isArray(body.items) ? body.items : [];
-      const contactEmail = String(body.contactEmail || (user ? user.email : '')).trim().toLowerCase();
-      if (body.targetAccount) return sendJson(res, 400, {ok:false,error:'人工发货无需提交目标账号信息'});
-      const paymentProvider = String(body.paymentProvider || config.payment.defaultProvider).trim();
-      const rawPin = String(body.lookupPin || '').trim();
-      const lookupPin = rawPin || String(crypto.randomInt(100000, 999999));
+      const contactEmail = String(body.contactEmail || user?.email || '').trim().toLowerCase();
+      const paymentProvider = body.paymentProvider || config.payment.defaultProvider;
+      const lookupPin = String(crypto.randomInt(100000, 999999));
+      const orderNo = 'AE' + crypto.createHash('sha256').update(body.requestId).digest('hex').slice(0,24).toUpperCase();
 
       if (rawItems.length === 0 || rawItems.length > 20) {
         return sendJson(res, 400, { ok: false, error: '请选择至少 1 件商品' });
       }
-      if (!isValidEmail(contactEmail)) {
+      if (contactEmail.length > 254 || !isValidEmail(contactEmail)) {
         return sendJson(res, 400, { ok: false, error: '请填写有效的接收通知邮箱' });
       }
       if (!getCheckoutProviders().some((p) => p.id === paymentProvider)) {
@@ -248,7 +256,8 @@ export async function handleApiRoute(req, res, url, db) {
       const normalizedItems = [];
       for (const entry of rawItems) {
         const {productId,quantity,quote} = entry || {};
-        if (!Number.isSafeInteger(productId) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 50 ||
+        if (!entry || Object.keys(entry).some(k=>!['productId','quantity','quote'].includes(k)) ||
+            typeof quote !== 'string' || !Number.isSafeInteger(productId) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 50 ||
             normalizedItems.some(item => item.productId === productId)) {
           return sendJson(res, 400, { ok: false, error: '商品数量无效（单品限购 1-50 件）' });
         }
@@ -256,16 +265,19 @@ export async function handleApiRoute(req, res, url, db) {
       }
 
       const { createdOrder, paymentIntent } = await db.transaction(async (tx) => {
-        const {resolve} = catalogFor(await listProducts(tx));
+        if (await tx.get('SELECT 1 FROM orders WHERE order_no = ?', [orderNo])) {
+          throw Object.assign(new Error('该请求已处理，请先核对已有订单'), {status:409});
+        }
+        const {resolve} = catalogFor(await listProducts(tx,{includeInactive:true}));
         const resolvedItems = [];
         let totalCny = 0;
         for (const reqItem of normalizedItems) {
-          const product = resolve(reqItem.productId,reqItem.quote);
+          const product = await resolve(tx,reqItem.productId,reqItem.quote);
           if (!product) {
             throw Object.assign(new Error('商品暂不可购或报价已更新，请刷新页面核对规格和价格'), { status: 409 });
           }
-          if (product.stock < reqItem.quantity) {
-            throw Object.assign(new Error(`「${product.title}」库存不足（当前余 ${product.stock}）`), { status: 409 });
+          if (!product.onDemand && product.stock < reqItem.quantity) {
+            throw Object.assign(new Error(`「${product.title}」暂不支持该购买数量`), { status: 409 });
           }
           const subtotal = Number((product.price_cny * reqItem.quantity).toFixed(2));
           totalCny = Number((totalCny + subtotal).toFixed(2));
@@ -273,15 +285,15 @@ export async function handleApiRoute(req, res, url, db) {
         }
 
         for (const item of resolvedItems) {
+          if (item.product.onDemand) continue;
           const result = await tx.run(
             'UPDATE products SET stock = stock - ? WHERE id = ? AND slug = ? AND is_active = 1 AND stock = ? AND stock >= ?',
             [item.quantity,item.product.id,item.product.stockSlug,item.product.stock,item.quantity]);
           if (result.changes !== 1) {
-            throw Object.assign(new Error('库存已变化，请刷新页面'), {status:409});
+            throw Object.assign(new Error('商品状态已变化，请刷新页面'), {status:409});
           }
         }
 
-        const orderNo = generateOrderNo();
         const orderRes = await tx.run(
           `INSERT INTO orders (
             order_no, user_id, contact_email, lookup_pin, target_account,

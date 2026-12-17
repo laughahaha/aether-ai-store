@@ -84,7 +84,7 @@ const server = http.createServer(async (req, res) => {
     }
     db = await getDb();
     if (pathname === '/sitemap.xml') {
-      const {products} = catalogFor(await listProducts(db));
+      const {products} = catalogFor(await listProducts(db,{includeInactive:true}));
       res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(generateSitemapXml(categories, products));
       return;

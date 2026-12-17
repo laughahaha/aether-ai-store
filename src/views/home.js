@@ -50,7 +50,7 @@ function getSeriesCoverArt(cat, index) {
 }
 
 export function renderSeriesCard(category, categoryProducts, index = 0) {
-  const inStockProducts = categoryProducts.filter((p) => Number(p.stock) > 0);
+  const inStockProducts = categoryProducts.filter((p) => p.available);
   const priceSource = inStockProducts;
   const prices = priceSource.map((p) => p.price_cny);
   const minPrice = prices.length ? Math.min(...prices) : 0;
@@ -75,7 +75,7 @@ export function renderSeriesCard(category, categoryProducts, index = 0) {
       <div class="series-tags-row">
         <span class="delivery-tag tag-direct">${modeLabel}</span>
         <span class="${allSoldOut ? 'status-pill-soldout' : 'status-pill-inline'}"><span class="${allSoldOut ? 'dot-rose' : 'dot-emerald'}"></span>${statusLabel}</span>
-        <span class="spec-count-meta">可购 ${inStockProducts.length} / ${categoryProducts.length} 项</span>
+        <span class="spec-count-meta">${categoryProducts.length} 项规格</span>
       </div>
 
       <div class="series-preview-pills">
@@ -100,7 +100,7 @@ export function renderSeriesCard(category, categoryProducts, index = 0) {
 }
 
 export function renderProductCard(product) {
-  const isSoldOut = Number(product.stock) <= 0;
+  const isSoldOut = !product.available;
   const deliveryLabel = '售后人工发货';
   const deliveryClass = 'tag-direct';
   const discount =
@@ -115,7 +115,7 @@ export function renderProductCard(product) {
         <span class="chip-icon">${getCategoryIconSvg(product.category_slug)}</span>
         <span>${escapeHtml(product.category_name)}系列</span>
       </div>
-      ${isSoldOut ? '<span class="soldout-pill">售罄</span>' : product.badge ? `<span class="product-badge">${escapeHtml(product.badge)}</span>` : ''}
+      ${isSoldOut ? '<span class="soldout-pill">暂不可购</span>' : product.badge ? `<span class="product-badge">${escapeHtml(product.badge)}</span>` : ''}
     </div>
 
     <div class="product-card-body">
@@ -124,7 +124,7 @@ export function renderProductCard(product) {
         ${discount > 0 ? `<span class="discount-pill">省 ${discount}%</span>` : ''}
       </div>
       <h3 class="product-title">
-        <a href="/item/${escapeHtml(product.category_slug)}?sku=${escapeHtml(product.slug)}">${escapeHtml(product.title)}${isSoldOut ? '（售罄）' : ''}</a>
+        <a href="/item/${escapeHtml(product.category_slug)}?sku=${escapeHtml(product.slug)}">${escapeHtml(product.title)}${isSoldOut ? '（暂不可购）' : ''}</a>
       </h3>
       <p class="product-summary">${escapeHtml(product.summary)}</p>
       <ul class="product-features">
@@ -138,13 +138,13 @@ export function renderProductCard(product) {
           <span class="price-current">${formatCny(product.price_cny)}</span>
           ${product.original_price_cny > product.price_cny ? `<span class="price-original">${formatCny(product.original_price_cny)}</span>` : ''}
         </div>
-        <span class="stock-meta">${escapeHtml(product.unavailable || (isSoldOut ? '暂无库存' : '可下单'))}</span>
+        <span class="stock-meta">${escapeHtml(product.unavailable || (isSoldOut ? '暂不可购' : '可下单'))}</span>
       </div>
       <div class="card-actions">
         <a href="/item/${escapeHtml(product.category_slug)}?sku=${escapeHtml(product.slug)}" class="btn-ghost btn-sm">详情</a>
         ${
           isSoldOut
-            ? '<button type="button" class="btn-primary btn-sm" disabled>已售罄</button>'
+            ? '<button type="button" class="btn-primary btn-sm" disabled>暂不可购</button>'
             : `<button type="button" class="btn-primary btn-sm buy-now-btn" data-product-id="${product.id}">购买</button>`
         }
       </div>
@@ -153,8 +153,7 @@ export function renderProductCard(product) {
 }
 
 export function renderHomePage({ categories, products, other = [], initialQuery = '' }) {
-  const independent = other.filter(p => p.stock > 0);
-  const available = products.filter(p => p.stock > 0).length;
+  const independent = other.filter(p => p.available);
   const seriesCardsHtml = categories
     .map((cat, index) => {
       const catProducts = products.filter((p) => p.category_slug === cat.slug);
@@ -194,11 +193,11 @@ export function renderHomePage({ categories, products, other = [], initialQuery 
       <div class="catalog-head-row">
         <div>
           <h2 class="catalog-heading">商品目录</h2>
-          <p class="catalog-subheading">共 ${categories.length} 个服务系列 · ${products.length} 项规格，当前可购 ${available} 项</p>
+          <p class="catalog-subheading">共 ${categories.length} 个服务系列 · ${products.length} 项规格</p>
         </div>
         <div class="catalog-meta-right">
           ${independent.length
-            ? `<a href="#otherListings" class="cat-pill">本站其他在售商品 · ${independent.length} 项 ↓</a>`
+            ? `<a href="#otherListings" class="cat-pill">本站其他在售商品 ↓</a>`
             : '<span class="mono series-counter">下单前请核对规格</span>'}
         </div>
       </div>

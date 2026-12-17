@@ -4,7 +4,7 @@ import { getCategoryIconSvg } from './layout.js';
 
 export function renderSeriesPage({ category, seriesProducts, selectedProduct, allCategories }) {
   const current = selectedProduct || seriesProducts[0];
-  const isSoldOut = Number(current.stock) <= 0;
+  const isSoldOut = !current.available;
   const discount =
     current.original_price_cny > current.price_cny
       ? ((current.price_cny / current.original_price_cny) * 10).toFixed(1).replace(/\.0$/, '')
@@ -103,13 +103,13 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
             <div class="spec-selector-block">
               <div class="spec-selector-head">
                 <strong>选择商品规格</strong>
-                <span>${seriesProducts.length} 项规格 · 可购 ${seriesProducts.filter(p => p.stock > 0).length} 项</span>
+                <span>${seriesProducts.length} 项规格</span>
               </div>
               <div class="spec-option-list" id="specOptionList" role="radiogroup" aria-label="选择${escapeHtml(category.name)}系列产品">
                 ${seriesProducts
                   .map((p) => {
                     const active = p.id === current.id;
-                    const pSoldOut = Number(p.stock) <= 0;
+                    const pSoldOut = !p.available;
                     return `
                     <button
                       type="button"

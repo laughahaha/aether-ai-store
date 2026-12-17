@@ -1,20 +1,20 @@
 // Public catalogue, 2026-12-17 CST. Group and item IDs are source IDs only.
 // Unit amounts are per-option priceCents. Never import a reference price or stock.
-export const edition = '20261217-1713';
+export const edition = '20261217-2341';
 
 const ultra = (id, code, spec, fen, scope) => ({
-  id, code, title:'Google AI Ultra 5x 代充', spec, fen, hold:true,
+  id, code, title:'Google AI Ultra 5x 代充', spec, fen,
   summary:'通过 iOS 渠道为个人 Google 账号开通 Google AI Ultra 5x 月卡。',
   details:[scope,'只适用于当前没有订阅的个人账号。已有订阅时无法办理。'],
-  note:'请区分到账与订阅期两个规格。账号自身的风控、封禁均不属于订阅范围。本站暂不受理此类代充。',
+  note:'请区分到账与订阅期两个规格。账号自身的风控、封禁均不属于订阅范围。如需授权或兑换，请本人在官方页面完成。',
 });
 
 const gpt = (id, code, tier, fen) => ({
-  id, code, title:'GPT 官方直充', spec:tier+'月卡', fen, hold:true,
+  id, code, title:'GPT 官方直充', spec:tier+'月卡', fen,
   summary:'为已有的个人 ChatGPT 账号开通 '+tier+' 套餐，订阅期为 1 个月。',
   details:['同一账号每月仅能开通一次。Plus 或 Pro 尚未到期，或有其他冲突订阅时不能办理。',
     '升级或特价方案另有资格要求。此档按单月套餐区分，不含账号或团队席位。'],
-  note:'请先核对账号资格和到期日。订阅状态与账号封禁是不同问题，网络环境和使用行为可能影响访问。本站暂不受理此类直充。',
+  note:'请先核对账号资格和到期日。订阅状态与账号封禁是不同问题，网络环境和使用行为可能影响访问。如需授权或兑换，请本人在官方页面完成。',
 });
 
 const muse = (id, code, spec, fen) => ({
@@ -27,12 +27,12 @@ const muse = (id, code, spec, fen) => ({
 
 export const groups = [
   { id:1, slug:'gemini', name:'Gemini', accent:'#60a5fa', items:[
-    { id:1, code:'sub3', title:'Pro 小米渠道', spec:'直充3月', fen:2600, hold:true,
+    { id:1, code:'sub3', title:'Pro 小米渠道', spec:'直充3月', fen:2800,
       summary:'个人 Google AI Pro 三个月直充，包含 Gemini Advanced 和 Google One 会员权益，非学生方案。',
       details:['仅限符合条件的个人 Google 账号。不能有生效的 Google One 或 AI Pro 订阅，也不能处于家庭组中。',
         '学校或企业托管账号不适用。新注册和批量注册的账号可能不符合要求。',
         '模型及 Antigravity 权限还受地区、账号、网络及平台政策影响，开通订阅不保证这些功能持续可用。'],
-      note:'请先确认订阅、地区和家庭组状态。高峰期可能需等待超过 12 小时，不适合急用。本站暂不受理此类直充。',
+      note:'请先确认订阅、地区和家庭组状态。高峰期可能需等待超过 12 小时，不适合急用。如需授权或兑换，请本人在官方页面完成。',
     },
     { id:21, code:'sku-8fd42348', title:'Pro 小米渠道', spec:'3月成品-支持反重力', fen:10689,
       summary:'三个月 Gemini Pro 成品账号，仅适用于 Antigravity（反重力）。',
@@ -67,8 +67,7 @@ export const groups = [
       summary:'ChatGPT Plus 成品账号，规格区分 30 天内的订阅失效及账号封禁两种情形。',
       details:['请在收到后 1 小时内首次登录并核对订阅。延迟验号会影响登录问题的核查。',
         '请勿自行取消订阅或改动账号安全信息。主动取消导致的订阅失效不属于该规格范围。'],
-      note:'请核对与未接码档的区别。规格名称仅用于识别版本，本站暂未提供此档对应的补发或退款安排。',
-      hold:true,
+      note:'请核对与未接码档的区别。规格名称仅用于识别版本，本站不额外承诺补发次数或退款方案。',
     },
   ]},
   { id:3, slug:'muse', name:'Muse', accent:'#c084fc', items:[
@@ -94,10 +93,10 @@ export const groups = [
         '兑换码本身不设到期日。请在浏览器中查看兑换说明，可选择手机号或账号登录并自行完成兑换。'],
       note:'兑换前请确认当前会员状态、到期日和登录方式。请核对个人版与家庭版的区别。',
     },
-    { id:15, code:'sku-a5eb36eb', title:'X账号', spec:'X账号', fen:900, hold:true,
+    { id:15, code:'sku-a5eb36eb', title:'X账号', spec:'X账号', fen:900,
       summary:'X 平台账号。关联邮箱不可用，不含独立邮箱服务。',
       details:['使用前需具备正常访问 X 的条件。请在购买后 30 分钟内检查首次登录，不宜长期搁置。',
-        '登录环境与安全设置变化可能引发额外验证。本站不支持此规格要求的登录方式。'],
+        '登录环境与安全设置变化可能引发额外验证。仅通过官方渠道自行登录。'],
       note:'网络无法访问 X 时请勿选择。首次登录与后续调整资料是两个不同步骤，请勿延迟验收。',
     },
   ]},
