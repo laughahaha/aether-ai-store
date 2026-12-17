@@ -48,6 +48,8 @@ export function buildStoreJsonLd(products) {
         item: {
           '@type': 'Product',
           name: p.title,
+          sku:p.slug,
+          model:p.short_spec_label,
           description: p.summary,
           category: p.category_name,
           offers: {
@@ -79,7 +81,7 @@ export function buildStoreJsonLd(products) {
         name: '不注册登录可以查询订单吗？',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: '可以。您可以注册登录后在「我的订单」查看全部记录，也可以使用订单号加下单邮箱在「订单查询」页面免登录随时提取卡密或查看直充进度。',
+          text: '可以。您可以注册登录后在「我的订单」查看全部记录，也可以使用订单号加下单邮箱在「订单查询」页面免登录查看订单状态和交付进度。',
         },
       },
       {
@@ -104,7 +106,8 @@ export function buildProductJsonLd(product) {
       name: product.title,
       description: product.summary,
       category: product.category_name,
-      sku: product.slug.toUpperCase(),
+      sku: product.slug,
+      model:product.short_spec_label,
       brand: {
         '@type': 'Brand',
         name: product.category_name,
@@ -141,7 +144,7 @@ export function buildProductJsonLd(product) {
 }
 
 function offerAvailability(product) {
-  if (product.review_hold || product.stock === null) return undefined;
+  if (product.review_hold || product.stock === null) return 'https://schema.org/OutOfStock';
   return product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
 }
 

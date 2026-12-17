@@ -9,9 +9,14 @@ function getSeriesCoverArt(cat, index) {
       headline: 'Gemini',
       grad: 'linear-gradient(135deg, rgba(59,130,246,0.28) 0%, rgba(139,92,246,0.22) 60%, rgba(15,23,42,0.92) 100%)',
     },
+    'gemini-ultra': {
+      tag:'GOOGLE AI',
+      headline:'Gemini Ultra',
+      grad:'linear-gradient(135deg, rgba(139,92,246,0.32), rgba(59,130,246,0.14), rgba(15,23,42,0.92))',
+    },
     gpt: {
       tag: 'OPENAI',
-      headline: 'ChatGPT Series',
+      headline: 'GPT',
       grad: 'linear-gradient(135deg, rgba(16,185,129,0.28) 0%, rgba(6,182,212,0.18) 60%, rgba(15,23,42,0.92) 100%)',
     },
     claude: {
@@ -19,14 +24,14 @@ function getSeriesCoverArt(cat, index) {
       headline: 'Claude',
       grad: 'linear-gradient(135deg, rgba(245,158,11,0.28) 0%, rgba(249,115,22,0.18) 60%, rgba(15,23,42,0.92) 100%)',
     },
-    google: {
+    'group-1ca3b3ea': {
       tag: 'ACCOUNTS & PASS',
-      headline: '账号与会员',
+      headline: '账号',
       grad: 'linear-gradient(135deg, rgba(56,189,248,0.28) 0%, rgba(99,102,241,0.2) 60%, rgba(15,23,42,0.92) 100%)',
     },
     muse: {
       tag: 'COMPUTE TOKEN',
-      headline: 'Muse Token',
+      headline: 'Muse',
       grad: 'linear-gradient(135deg, rgba(192,132,252,0.28) 0%, rgba(236,72,153,0.18) 60%, rgba(15,23,42,0.92) 100%)',
     },
   };
@@ -75,10 +80,8 @@ export function renderSeriesCard(category, categoryProducts, index = 0) {
 
       <div class="series-preview-pills">
         ${categoryProducts
-          .slice(0, 5)
           .map((p) => {
-            const soldOut = Number(p.stock) <= 0;
-            return `<span class="preview-chip ${soldOut ? 'is-soldout' : ''}">${escapeHtml(p.short_spec_label || p.title)}${p.unavailable ? ' · ' + escapeHtml(p.unavailable) : ''}</span>`;
+            return `<span class="preview-chip">${escapeHtml(p.short_spec_label || p.title)} · ${formatCny(p.price_cny)}</span>`;
           })
           .join('')}
       </div>
@@ -149,7 +152,8 @@ export function renderProductCard(product) {
   </article>`;
 }
 
-export function renderHomePage({ categories, products, initialQuery = '' }) {
+export function renderHomePage({ categories, products, other = [], initialQuery = '' }) {
+  const independent = other.filter(p => p.stock > 0);
   const available = products.filter(p => p.stock > 0).length;
   const seriesCardsHtml = categories
     .map((cat, index) => {
@@ -193,7 +197,9 @@ export function renderHomePage({ categories, products, initialQuery = '' }) {
           <p class="catalog-subheading">共 ${categories.length} 个服务系列 · ${products.length} 项规格，当前可购 ${available} 项</p>
         </div>
         <div class="catalog-meta-right">
-          <span class="mono series-counter">下单前请核对规格</span>
+          ${independent.length
+            ? `<a href="#otherListings" class="cat-pill">本站其他在售商品 · ${independent.length} 项 ↓</a>`
+            : '<span class="mono series-counter">下单前请核对规格</span>'}
         </div>
       </div>
 
@@ -217,6 +223,12 @@ export function renderHomePage({ categories, products, initialQuery = '' }) {
 
       <!-- Filtered Direct SKU Search Results (Shown only when typing search query) -->
       <div class="product-grid" id="homeSearchResultsGrid" hidden></div>
+      ${independent.length ? `<aside class="other-series-bar" id="otherListings">
+        <span class="other-series-label">本站其他在售商品</span>
+        <div class="other-series-links">
+          ${independent.map(p => `<a class="cat-pill" href="/product/${escapeHtml(p.slug)}">${escapeHtml(p.title)} · ${formatCny(p.price_cny)}</a>`).join('')}
+        </div>
+      </aside>` : ''}
     </div>
   </section>`;
 }

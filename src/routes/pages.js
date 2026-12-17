@@ -10,26 +10,24 @@ import { renderHomePage } from '../views/home.js';
 import { renderLayout } from '../views/layout.js';
 import { renderOrdersPage } from '../views/orders.js';
 import { renderSeriesPage } from '../views/series.js';
-import { storefrontProduct } from '../fulfillment.js';
+import { catalogFor, categories as releaseCategories } from '../catalog.js';
 
 // List and session lookups do not depend on each other. Never cache either result.
 function forSearch({id, slug, title, category_slug, category_name, category_accent, summary,
-  seo_keywords, short_spec_label, stock, price_cny, original_price_cny, badge, review_hold, unavailable}) {
+  seo_keywords, short_spec_label, stock, price_cny, original_price_cny, badge, review_hold, unavailable, quote}) {
   return {id, slug, title, category_slug, category_name, category_accent, summary,
-    seo_keywords, short_spec_label, stock, price_cny, original_price_cny, badge, review_hold, unavailable};
+    seo_keywords, short_spec_label, stock, price_cny, original_price_cny, badge, review_hold, unavailable, quote};
 }
 
 export async function handlePageRoute(req, res, url, db) {
   const { pathname } = url;
   const catalogPage = pathname === '/' || /^\/(item|category|product)\/[a-z0-9_-]+$/.test(pathname);
-  const [user, allCategories, publicProducts] = await Promise.all([
+  const [user, categories, listing] = await Promise.all([
     getCurrentUser(db, req),
-    pathname === '/auth' ? [] : listCategories(db, { listedOnly: !catalogPage && pathname !== '/admin' }),
-    catalogPage ? listProducts(db).then(rows => rows.map(storefrontProduct)) : []
+    pathname === '/admin' ? listCategories(db) : releaseCategories,
+    catalogPage ? listProducts(db).then(catalogFor) : null,
   ]);
-  const categories = catalogPage
-    ? allCategories.filter(c => publicProducts.some(p => p.category_slug === c.slug))
-    : allCategories;
+  const publicProducts = listing?.products || [];
 
   if (pathname === '/') {
     const query = url.searchParams.get('q') || '';
@@ -53,7 +51,7 @@ export async function handlePageRoute(req, res, url, db) {
         alipayQrImage: config.alipayQrImage,
         qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
-      content: renderHomePage({ categories, products: publicProducts, initialQuery: query }),
+      content: renderHomePage({ categories, products: publicProducts, other:listing.other, initialQuery: query }),
     });
     return sendHtml(res, 200, html);
   }
@@ -61,16 +59,21 @@ export async function handlePageRoute(req, res, url, db) {
   const seriesMatch = pathname.match(/^\/(?:item|category)\/([a-z0-9_-]+)$/);
   if (seriesMatch) {
     const catSlug = seriesMatch[1];
+    const requestedSku = url.searchParams.get('sku');
+    const prior = listing.aliases.get(requestedSku) || listing.other.find(p => p.slug === requestedSku);
+    if (prior && (prior.category_slug === catSlug || (catSlug === 'google' && prior.category_slug === 'group-1ca3b3ea'))) {
+      res.writeHead(302, {Location:'/product/' + encodeURIComponent(prior.slug), 'Cache-Control':'no-store'});
+      return res.end();
+    }
     const cat = categories.find((c) => c.slug === catSlug);
     if (!cat) {
       return sendNotFound(res, user, categories);
     }
     const seriesProducts = publicProducts.filter((p) => p.category_slug === catSlug);
     if (!seriesProducts.length) return sendNotFound(res, user, categories);
-    const requestedSku = url.searchParams.get('sku');
     const selectedProduct = requestedSku !== null
       ? seriesProducts.find(p => p.slug === requestedSku)
-      : seriesProducts.find(p => p.stock > 0) || seriesProducts[0];
+      : seriesProducts[0];
     if (!selectedProduct) return sendNotFound(res, user, categories);
 
     const metaTags = buildMetaTags({
@@ -106,15 +109,19 @@ export async function handlePageRoute(req, res, url, db) {
   const productMatch = pathname.match(/^\/product\/([a-z0-9_-]+)$/);
   if (productMatch) {
     const slug = productMatch[1];
-    const product = publicProducts.find(row => row.slug === slug);
+    const product = publicProducts.find(row => row.slug === slug) || listing.aliases.get(slug)
+      || listing.other.find(row => row.slug === slug);
     if (!product) {
       return sendNotFound(res, user, categories);
     }
-    const cat = categories.find((c) => c.slug === product.category_slug);
-    const seriesProducts = publicProducts.filter((p) => p.category_slug === product.category_slug);
+    const separate = listing.other.includes(product);
+    const cat = separate
+      ? {name:product.category_name,slug:product.category_slug,accent:product.category_accent}
+      : categories.find((c) => c.slug === product.category_slug);
+    const seriesProducts = separate ? [product] : publicProducts.filter((p) => p.category_slug === product.category_slug);
 
     const metaTags = buildMetaTags({
-      title: `${product.title} - ￥${product.price_cny}`,
+      title: `${product.title} · ${product.short_spec_label} - ￥${product.price_cny}`,
       description: product.summary,
       keywords: product.seo_keywords,
       canonicalPath: `/product/${product.slug}`,

@@ -107,7 +107,7 @@
       showToast(`「${product.title}」${product.unavailable || "暂无库存"}，暂不可下单`);
       return;
     }
-    activeOrderDraft = { productId: pid, quantity: Math.max(1, Math.min(50, qty)) };
+    activeOrderDraft = { productId: pid, quote:product.quote, quantity: Math.max(1, Math.min(50, qty)) };
     activeCheckoutResult = null;
     openCheckoutDrawer();
   }
@@ -157,6 +157,7 @@
       <div class="cart-item">
         <div class="cart-item-info">
           <strong>${escapeHtml(p.title)}</strong>
+          <small>${escapeHtml(p.short_spec_label)}</small>
           <small>${formatCny(p.price_cny)} × ${activeOrderDraft.quantity} = ${formatCny(total)}</small>
         </div>
         <div class="cart-item-controls">
@@ -238,7 +239,7 @@
 
       try {
         const payload = {
-          items: [{ productId: activeOrderDraft.productId, quantity: activeOrderDraft.quantity }],
+          items: [activeOrderDraft],
           contactEmail: document.getElementById('checkoutEmail')?.value || '',
           lookupPin: document.getElementById('checkoutPin')?.value || '',
           paymentProvider: selectedProvider,
@@ -644,6 +645,8 @@
     function renderHomeSearch() {
       const q = homeSearchInput.value.trim().toLowerCase();
       if (!q) {
+        document.querySelector('a[href="#otherListings"]')?.removeAttribute('hidden');
+        document.getElementById('otherListings')?.removeAttribute('hidden');
         seriesGrid.hidden = false;
         homeSearchResultsGrid.hidden = true;
         homeSearchResultsGrid.innerHTML = '';
@@ -652,6 +655,8 @@
       }
 
       if (clearHomeSearchBtn) clearHomeSearchBtn.hidden = false;
+      document.querySelector('a[href="#otherListings"]')?.setAttribute('hidden','');
+      document.getElementById('otherListings')?.setAttribute('hidden','');
       seriesGrid.hidden = true;
       homeSearchResultsGrid.hidden = false;
 
@@ -679,7 +684,7 @@
               <div class="delivery-row">
                 <span class="delivery-tag tag-direct">售后人工发货</span>
               </div>
-              <h3 class="product-title"><a href="/item/${escapeHtml(p.category_slug)}?sku=${escapeHtml(p.slug)}">${escapeHtml(p.title)}${p.unavailable ? '（' + escapeHtml(p.unavailable) + '）' : ''}</a></h3>
+              <h3 class="product-title"><a href="/item/${escapeHtml(p.category_slug)}?sku=${escapeHtml(p.slug)}">${escapeHtml(p.title)}${p.title === p.short_spec_label ? '' : ' · ' + escapeHtml(p.short_spec_label)}</a></h3>
               <p class="product-summary">${escapeHtml(p.summary)}</p>
             </div>
             <div class="product-card-footer">
@@ -775,7 +780,7 @@
         wsEls.badgePill.textContent = p.badge || '';
         wsEls.badgePill.hidden = !p.badge;
       }
-      if (wsEls.title) wsEls.title.textContent = `${p.title}${p.unavailable ? '（' + escapeHtml(p.unavailable) + '）' : ''}`;
+      if (wsEls.title) wsEls.title.textContent = p.title;
       if (wsEls.summary) wsEls.summary.textContent = p.summary;
       if (wsEls.featurePills) {
         wsEls.featurePills.innerHTML = (p.features || [])
@@ -820,10 +825,12 @@
       }
       if (wsEls.sidebarEta) wsEls.sidebarEta.textContent = eta;
 
+      document.querySelectorAll('[data-qty-preset]').forEach(chip => { chip.disabled = isSoldOut; });
       if (wsEls.qtyInput) wsEls.qtyInput.disabled = isSoldOut;
       if (wsEls.qtyMinus) wsEls.qtyMinus.disabled = isSoldOut;
       if (wsEls.qtyPlus) wsEls.qtyPlus.disabled = isSoldOut;
       if (wsEls.buyNowBtn) {
+        wsEls.buyNowBtn.dataset.productId = String(p.id);
         wsEls.buyNowBtn.disabled = isSoldOut;
         wsEls.buyNowBtn.textContent = p.unavailable ? p.unavailable + ' · 暂不可下单' : '立即购买';
       }
@@ -846,6 +853,7 @@
         renderWorkspaceProduct(p);
         try {
           const nextUrl = new URL(window.location.href);
+          nextUrl.pathname = '/item/' + p.category_slug;
           nextUrl.searchParams.set('sku', p.slug);
           window.history.replaceState({}, '', nextUrl.toString());
         } catch {

@@ -2825,8 +2825,12 @@ button:disabled {
   border-color: rgba(244, 63, 94, 0.25);
 }
 
-.spec-option-card.is-soldout {
-  opacity: 0.72;
+.spec-option-card.is-soldout .spec-option-sub {
+  color: var(--text-secondary);
+}
+
+#otherListings {
+  scroll-margin-top: 84px;
 }
 
 .spec-option-title {

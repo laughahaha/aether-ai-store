@@ -9,7 +9,7 @@ import {
   verifyPassword,
 } from '../auth.js';
 import { config } from '../config.js';
-import { getOrderWithItems, listCategories, listProducts } from '../db.js';
+import { getOrderWithItems, listProducts } from '../db.js';
 import {
   buildDemoDeliveryContent,
   createPaymentIntent,
@@ -18,7 +18,8 @@ import {
   verifyQrListenerRequest,
   verifyWebhookSignature,
 } from '../payment.js';
-import { manualDelivery, manualEta, needsReview, storefrontProduct, validStock } from '../fulfillment.js';
+import { manualDelivery, manualEta, validStock } from '../fulfillment.js';
+import { catalogFor, categories } from '../catalog.js';
 import { generateOrderNo, isValidEmail, readJsonBody, sendJson } from '../utils.js';
 
 async function requireAuth(db, req, res) {
@@ -217,9 +218,11 @@ export async function handleApiRoute(req, res, url, db) {
     if (method === 'GET' && pathname === '/api/products') {
       const categorySlug = url.searchParams.get('category') || 'all';
       const query = url.searchParams.get('q') || '';
-      const categories = await listCategories(db, { listedOnly: true });
-      const products = await listProducts(db, { categorySlug, query });
-      return sendJson(res, 200, { ok: true, categories, products:products.map(storefrontProduct) });
+      const term = query.trim().toLowerCase().replaceAll('cluade','claude');
+      const products = catalogFor(await listProducts(db)).products.filter(p =>
+        (categorySlug === 'all' || categorySlug === p.category_slug) &&
+        [p.title,p.short_spec_label,p.category_name,p.summary,p.seo_keywords].join(' ').toLowerCase().includes(term));
+      return sendJson(res, 200, { ok: true, categories, products });
     }
 
     if (method === 'POST' && pathname === '/api/orders') {
@@ -244,30 +247,22 @@ export async function handleApiRoute(req, res, url, db) {
 
       const normalizedItems = [];
       for (const entry of rawItems) {
-        const productId = Number.parseInt(entry.productId, 10);
-        const quantity = Number.parseInt(entry.quantity, 10);
-        if (!Number.isInteger(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
+        const {productId,quantity,quote} = entry || {};
+        if (!Number.isSafeInteger(productId) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 50 ||
+            normalizedItems.some(item => item.productId === productId)) {
           return sendJson(res, 400, { ok: false, error: '商品数量无效（单品限购 1-50 件）' });
         }
-        normalizedItems.push({ productId, quantity });
+        normalizedItems.push({ productId, quantity, quote });
       }
 
       const { createdOrder, paymentIntent } = await db.transaction(async (tx) => {
+        const {resolve} = catalogFor(await listProducts(tx));
         const resolvedItems = [];
         let totalCny = 0;
         for (const reqItem of normalizedItems) {
-          const product = await tx.get('SELECT * FROM products WHERE id = ? AND is_active = 1', [reqItem.productId]);
+          const product = resolve(reqItem.productId,reqItem.quote);
           if (!product) {
-            throw Object.assign(new Error('所选商品不存在或已下架'), { status: 404 });
-          }
-          if (needsReview(product)) {
-            throw Object.assign(new Error('交付方式待安全复核，暂不可下单'), { status: 409 });
-          }
-          if (!validStock(product.stock)) {
-            throw Object.assign(new Error('库存待核，暂不可下单'), { status: 409 });
-          }
-          if (product.stock === 0) {
-            throw Object.assign(new Error(`「${product.title}」已售罄，暂不可下单`), { status: 409 });
+            throw Object.assign(new Error('商品暂不可购或报价已更新，请刷新页面核对规格和价格'), { status: 409 });
           }
           if (product.stock < reqItem.quantity) {
             throw Object.assign(new Error(`「${product.title}」库存不足（当前余 ${product.stock}）`), { status: 409 });
@@ -278,7 +273,12 @@ export async function handleApiRoute(req, res, url, db) {
         }
 
         for (const item of resolvedItems) {
-          await tx.run('UPDATE products SET stock = stock - ? WHERE id = ?', [item.quantity, item.product.id]);
+          const result = await tx.run(
+            'UPDATE products SET stock = stock - ? WHERE id = ? AND slug = ? AND is_active = 1 AND stock = ? AND stock >= ?',
+            [item.quantity,item.product.id,item.product.stockSlug,item.product.stock,item.quantity]);
+          if (result.changes !== 1) {
+            throw Object.assign(new Error('库存已变化，请刷新页面'), {status:409});
+          }
         }
 
         const orderNo = generateOrderNo();

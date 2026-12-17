@@ -1,4 +1,5 @@
 import { escapeHtml, formatCny, safeJsonForScript } from '../utils.js';
+import { config } from '../config.js';
 import { getCategoryIconSvg } from './layout.js';
 
 export function renderSeriesPage({ category, seriesProducts, selectedProduct, allCategories }) {
@@ -41,7 +42,7 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
               <span class="detail-series-icon">${getCategoryIconSvg(category.slug)}</span>
               <div>
                 <div class="detail-series-kicker">${escapeHtml(category.name)}系列 · 在线选购</div>
-                <h1 class="ws-product-title" id="wsProductTitle">${escapeHtml(current.title)}${current.unavailable ? '（' + escapeHtml(current.unavailable) + '）' : ''}</h1>
+                <h1 class="ws-product-title" id="wsProductTitle">${escapeHtml(current.title)}</h1>
               </div>
             </div>
 
@@ -125,9 +126,7 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
                           ${p.unavailable ? '<span class="soldout-pill">' + escapeHtml(p.unavailable) + '</span>' : ''}
                         </span>
                         <span class="spec-option-sub">
-                          <span>${p.unavailable || '可下单'}</span>
-                          <span>·</span>
-                          <span>${escapeHtml(p.eta_text || '售后人工发货')}</span>
+                          <span>${escapeHtml(p.short_spec_label || p.title)}</span>
                         </span>
                       </span>
                       <span class="spec-option-price">
@@ -144,10 +143,10 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
               <div class="qty-head">
                 <label for="wsQtyInput">购买数量</label>
                 <div class="qty-quick-chips">
-                  <button type="button" class="qty-chip" data-qty-preset="1">× 1</button>
-                  <button type="button" class="qty-chip" data-qty-preset="3">× 3</button>
-                  <button type="button" class="qty-chip" data-qty-preset="5">× 5</button>
-                  <button type="button" class="qty-chip" data-qty-preset="10">× 10</button>
+                  <button type="button" class="qty-chip" ${isSoldOut ? 'disabled' : ''} data-qty-preset="1">× 1</button>
+                  <button type="button" class="qty-chip" ${isSoldOut ? 'disabled' : ''} data-qty-preset="3">× 3</button>
+                  <button type="button" class="qty-chip" ${isSoldOut ? 'disabled' : ''} data-qty-preset="5">× 5</button>
+                  <button type="button" class="qty-chip" ${isSoldOut ? 'disabled' : ''} data-qty-preset="10">× 10</button>
                 </div>
               </div>
               <div class="qty-stepper qty-stepper-full">
@@ -166,6 +165,7 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
               <button type="button" class="btn-primary btn-block" id="wsBuyNowBtn" data-product-id="${current.id}" ${isSoldOut ? 'disabled' : ''}>
                 ${current.unavailable ? current.unavailable + ' · 暂不可下单' : '立即购买'}
               </button>
+              <button type="button" class="btn-ghost copy-qq-btn" data-qq="${escapeHtml(config.afterSalesQQ)}">咨询售后 QQ ${escapeHtml(config.afterSalesQQ)}（复制）</button>
             </div>
           </div>
         </aside>

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { assets, assetVersion } from './src/assets.js';
 import { config, ROOT_DIR } from './src/config.js';
-import { getDb, listCategories, listProducts } from './src/db.js';
+import { getDb, listProducts } from './src/db.js';
+import { categories, catalogFor } from './src/catalog.js';
 import { handleApiRoute } from './src/routes/api.js';
 import { handlePageRoute } from './src/routes/pages.js';
 import { generateRobotsTxt, generateSitemapXml } from './src/seo.js';
@@ -83,7 +84,7 @@ const server = http.createServer(async (req, res) => {
     }
     db = await getDb();
     if (pathname === '/sitemap.xml') {
-      const [categories, products] = await Promise.all([listCategories(db), listProducts(db)]);
+      const {products} = catalogFor(await listProducts(db));
       res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(generateSitemapXml(categories, products));
       return;
