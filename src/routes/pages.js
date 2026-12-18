@@ -10,6 +10,7 @@ import { renderHomePage } from '../views/home.js';
 import { renderLayout } from '../views/layout.js';
 import { renderOrdersPage } from '../views/orders.js';
 import { renderSeriesPage } from '../views/series.js';
+import { adminView } from '../catalog-admin.js';
 import { catalogFor, categories as releaseCategories } from '../catalog.js';
 
 // List and session lookups do not depend on each other. Never cache either result.
@@ -22,12 +23,12 @@ function forSearch({id, slug, title, category_slug, category_name, category_acce
 export async function handlePageRoute(req, res, url, db) {
   const { pathname } = url;
   const catalogPage = pathname === '/' || /^\/(item|category|product)\/[a-z0-9_-]+$/.test(pathname);
-  const [user, categories, listing] = await Promise.all([
+  const [user, listing] = await Promise.all([
     getCurrentUser(db, req),
-    pathname === '/admin' ? listCategories(db) : releaseCategories,
     catalogPage ? listProducts(db,{includeInactive:true}).then(catalogFor) : null,
   ]);
   const publicProducts = listing?.products || [];
+  const categories = listing ? releaseCategories.filter(c=>publicProducts.some(p=>p.category_slug===c.slug)) : releaseCategories;
 
   if (pathname === '/') {
     const query = url.searchParams.get('q') || '';
@@ -40,12 +41,12 @@ export async function handlePageRoute(req, res, url, db) {
     });
     const html = renderLayout({
       metaTags,
-      jsonLd: buildStoreJsonLd(publicProducts),
+      jsonLd: buildStoreJsonLd(listing.all),
       user,
       activeNav: 'home',
       categories,
       bootData: {
-        products: publicProducts.map(forSearch),
+        products: listing.all.map(forSearch),
         providers: getCheckoutProviders(),
         wechatQrImage: config.wechatQrImage,
         alipayQrImage: config.alipayQrImage,
@@ -200,18 +201,21 @@ export async function handlePageRoute(req, res, url, db) {
   }
 
   if (pathname === '/admin') {
-    const allProducts = user?.role === 'admin' ? await listProducts(db) : [];
+    let allProducts = [], localCategories = [];
     const activeTab = url.searchParams.get('tab') === 'products' ? 'products' : 'orders';
     let stats = { totalRevenue: 0, totalOrders: 0, pendingFulfillment: 0, totalUsers: 0 };
     let orders = [];
     if (user && user.role === 'admin') {
-      const [totals, rows] = await Promise.all([
+      const [catalog, local, totals, rows] = await Promise.all([
+        listProducts(db,{includeInactive:true}).then(adminView),listCategories(db),
         db.get(`SELECT COALESCE(SUM(CASE WHEN status IN ('paid','delivered') THEN total_cny ELSE 0 END),0) AS totalRevenue,
           COUNT(*) AS totalOrders, COUNT(CASE WHEN status IN ('verifying','paid') THEN 1 END) AS pendingFulfillment,
           (SELECT COUNT(*) FROM users) AS totalUsers FROM orders`),
         db.all('SELECT * FROM orders ORDER BY created_at DESC, id DESC LIMIT 100')
       ]);
-      stats = totals;
+      stats = {...totals,...catalog.stats};
+      allProducts = catalog.products;
+      localCategories = local;
       const items = rows.length ? await db.all(
         'SELECT * FROM order_items WHERE order_id IN (' + rows.map(() => '?').join(',') + ') ORDER BY id',
         rows.map(row=>row.id)) : [];
@@ -219,7 +223,7 @@ export async function handlePageRoute(req, res, url, db) {
     }
     const metaTags = buildMetaTags({
       title: '商家管理后台',
-      description: '订单发货、库存管理与支付通道配置后台。',
+      description: '订单发货、商品管理与支付通道配置后台。',
       canonicalPath: '/admin',
       noindex: true,
     });
@@ -235,7 +239,7 @@ export async function handlePageRoute(req, res, url, db) {
         alipayQrImage: config.alipayQrImage,
         qrListenerEnabled: Boolean(config.qrListenerSecret),
       },
-      content: renderAdminPage({ user, stats, orders, products: allProducts, categories, providers: PAYMENT_PROVIDERS, activeTab }),
+      content: renderAdminPage({ user, stats, orders, products: allProducts, categories, localCategories, providers: PAYMENT_PROVIDERS, activeTab }),
     });
     return sendHtml(res, 200, html);
   }

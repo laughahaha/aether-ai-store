@@ -7,6 +7,7 @@ export function renderAdminPage({
   orders,
   products,
   categories = [],
+  localCategories = [],
   providers,
   activeTab = 'orders',
 }) {
@@ -21,7 +22,7 @@ export function renderAdminPage({
             ${
               user
                 ? `当前登录账号（${escapeHtml(user.email)}）不是管理员，请退出后使用管理员账号登录。`
-                : '请先登录管理员账号以管理订单发货、商品库存与支付通道状态。'
+                : '请先登录管理员账号以管理订单发货、商品目录与支付通道状态。'
             }
           </p>
           <div class="auth-logged-actions">
@@ -37,7 +38,8 @@ export function renderAdminPage({
   }
 
   const isProductsTab = activeTab === 'products';
-  const soldOutCount = products.filter(p => p.stock === 0).length;
+  const filterCategories = [...categories,...localCategories.filter(c=>products.some(p=>p.category_slug===c.slug) &&
+    !categories.some(g=>g.slug===c.slug))];
 
   return `
   <section class="admin-section">
@@ -45,7 +47,7 @@ export function renderAdminPage({
       <div class="page-head">
         <span class="section-eyebrow">ADMINISTRATION</span>
         <h1>商家管理后台</h1>
-        <p>管理订单核账发货及 ${products.length} 项已展示规格的库存和价格。</p>
+        <p>在售目录包含 ${stats.sourceProducts} 项西湖规格和 ${stats.localProducts} 项自营商品。</p>
       </div>
 
       <div class="kpi-grid">
@@ -62,8 +64,8 @@ export function renderAdminPage({
           <strong class="kpi-highlight">${stats.pendingFulfillment}</strong>
         </div>
         <div class="kpi-card glass-card">
-          <small>已展示规格 / 零库存</small>
-          <strong>${products.length} <small style="display:inline;font-size:13px;color:#fda4af;">(零库存 ${soldOutCount})</small></strong>
+          <small>可下单 / 已展示</small>
+          <strong>${stats.availableProducts} / ${stats.listedProducts}</strong>
         </div>
       </div>
 
@@ -203,61 +205,59 @@ export function renderAdminPage({
         <div class="admin-panel glass-card">
           <div class="admin-panel-head">
             <div>
-              <h2>商品管理（新增 / 修改 / 售罄 / 下架）</h2>
-              <span class="cell-sub">修改后即时同步前台页面、规格切换列表与搜索引擎结构化报价</span>
+              <h2>商品管理</h2>
+              <span class="cell-sub">按需规格由售后人工发货。保存后同步网页与新订单，历史订单不变。</span>
             </div>
-            <div class="table-actions">
-              <button type="button" class="btn-primary btn-sm" id="openAddProductBtn">+ 新增商品</button>
-            </div>
+            <button type="button" class="btn-primary btn-sm" id="openAddProductBtn">+ 新增自营商品</button>
           </div>
 
-          <div class="order-info-banner" style="margin-top:0;margin-bottom:16px;">
-            <div>
-              <strong>本站独立管理库存。新订单统一由售后核实到账后人工发货。</strong>
-            </div>
+          <div class="catalog-filters">
+            <input id="adminSearch" type="search" placeholder="搜索名称、规格或编码" aria-label="搜索商品" />
+            <select id="adminCategory" aria-label="筛选系列">
+              <option value="">全部系列</option>
+              ${filterCategories.map(c=>`<option value="${escapeHtml(c.slug)}">${escapeHtml(c.name)}</option>`).join('')}
+            </select>
+            <select id="adminSource" aria-label="筛选来源">
+              <option value="">全部来源</option><option value="xihu">西湖</option><option value="local">自营</option>
+            </select>
+            <select id="adminStatus" aria-label="筛选状态">
+              <option value="">全部状态</option><option value="available">可下单</option>
+              <option value="blocked">暂停接单</option><option value="hidden">已下架</option>
+            </select>
+            <span class="cell-sub" id="adminResult" aria-live="polite">共 ${products.length} 项</span>
           </div>
-
           <div class="table-wrap">
             <table class="admin-table" id="adminProductsTable">
               <thead>
-                <tr>
-                  <th>系列</th>
-                  <th>商品名称</th>
-                  <th>交付模式</th>
-                  <th>售价 (￥)</th>
-                  <th>库存</th>
-                  <th>状态</th>
-                  <th>操作</th>
-                </tr>
+                <tr><th>系列 / 来源</th><th>商品与规格</th><th>售价（元）</th><th>接单方式</th><th>状态</th><th>操作</th></tr>
               </thead>
               <tbody>
-                ${products
-                  .map((p) => {
-                    const isSoldOut = Number(p.stock) <= 0;
-                    return `
+                ${products.map(p=>{
+                  const demand=p.source==='xihu';
+                  const disabled=p.editable?'':'disabled';
+                  const title=p.title===p.short_spec_label?p.title:p.title+' · '+p.short_spec_label;
+                  return `
                 <tr data-product-row="${p.id}">
-                  <td>${escapeHtml(p.category_name)}</td>
+                  <td>${escapeHtml(p.category_name)}<div class="cell-sub">${demand?'西湖':'自营'}</div></td>
                   <td>
                     <strong>${escapeHtml(p.title)}</strong>
-                    ${p.badge ? `<div class="cell-sub">${escapeHtml(p.badge)}</div>` : ''}
+                    <div>${escapeHtml(p.short_spec_label)}</div>
+                    <div class="cell-sub">${escapeHtml(p.code)}${p.lockedFields.length?' · 人工维护':''}</div>
                   </td>
-                  <td>售后人工发货</td>
-                  <td><input type="number" step="0.01" min="0.01" class="inline-input price-input" value="${p.price_cny}" /></td>
-                  <td><input type="number" step="1" min="0" class="inline-input stock-input" value="${p.stock}" /></td>
-                  <td>
-                    <span class="status-badge ${isSoldOut ? 'status-danger' : 'status-success'}">${isSoldOut ? '售罄' : '有货'}</span>
-                  </td>
+                  <td><input aria-label="售价" type="number" step="0.01" min="0.01" class="inline-input price-input" value="${p.price_cny}" ${disabled} /></td>
+                  <td>${demand?'按需接单':`自营 <input aria-label="自营可售数量" type="number" step="1" min="0" class="inline-input stock-input" value="${p.stock}" ${disabled} />`}</td>
+                  <td><span class="status-badge ${p.available?'status-success':'status-danger'}">${escapeHtml(p.unavailable || '可下单')}</span></td>
                   <td>
                     <div class="table-actions">
-                      <button type="button" class="btn-ghost btn-xs save-product-btn" data-product-id="${p.id}">保存</button>
-                      <button type="button" class="btn-primary btn-xs edit-product-btn" data-product-id="${p.id}">编辑</button>
-                      <button type="button" class="btn-ghost btn-xs toggle-soldout-btn" data-product-id="${p.id}" data-is-soldout="${isSoldOut ? '1' : '0'}">${isSoldOut ? '填写库存' : '一键售罄'}</button>
-                      <button type="button" class="btn-danger btn-xs delete-product-btn" data-product-id="${p.id}" data-product-title="${escapeHtml(p.title)}">下架</button>
+                      ${p.is_active?`<a class="btn-ghost btn-xs" href="/product/${escapeHtml(p.slug)}" target="_blank" rel="noopener">详情</a>`:''}
+                      <button type="button" class="btn-ghost btn-xs save-product-btn" data-product-id="${p.id}" ${disabled}>保存</button>
+                      <button type="button" class="btn-primary btn-xs edit-product-btn" data-product-id="${p.id}" ${disabled}>编辑</button>
+                      ${!demand && p.is_active?`<button type="button" class="btn-ghost btn-xs toggle-soldout-btn" data-product-id="${p.id}" data-is-soldout="${p.stock===0?'1':'0'}" ${disabled}>${p.stock===0?'填写数量':'暂停接单'}</button>`:''}
+                      <button type="button" class="btn-danger btn-xs delete-product-btn" data-product-id="${p.id}" data-product-title="${escapeHtml(title)}" ${disabled}>${p.is_active?'下架':'上架'}</button>
                     </div>
                   </td>
                 </tr>`;
-                  })
-                  .join('')}
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -311,7 +311,7 @@ export function renderAdminPage({
             <div class="form-field">
               <label for="pmCategory">所属系列 *</label>
               <select id="pmCategory" required>
-                ${categories.map((c) => `<option value="${escapeHtml(c.slug)}">${escapeHtml(c.name)}系列</option>`).join('')}
+                ${localCategories.map((c) => `<option value="${escapeHtml(c.slug)}">${escapeHtml(c.name)}系列</option>`).join('')}
               </select>
             </div>
             <div class="form-field">
@@ -327,8 +327,8 @@ export function renderAdminPage({
           </div>
           <div class="modal-grid-2">
             <div class="form-field">
-              <label for="pmShortLabel">规格短标签（首页展示用）</label>
-              <input id="pmShortLabel" type="text" placeholder="例如：Pro 1个月" />
+              <label for="pmShortLabel">规格短标签 *</label>
+              <input id="pmShortLabel" required type="text" placeholder="例如：Pro 1个月" />
             </div>
             <div class="form-field">
               <label for="pmBadge">角标（可选）</label>
@@ -345,7 +345,7 @@ export function renderAdminPage({
               <input id="pmOrigPrice" type="number" step="0.01" min="0" value="0" />
             </div>
             <div class="form-field">
-              <label for="pmStock">库存（0 即标注售罄）*</label>
+              <label for="pmStock">自营可售数量 *</label>
               <input id="pmStock" type="number" step="1" min="0" required />
             </div>
           </div>
@@ -365,6 +365,11 @@ export function renderAdminPage({
             <label for="pmDetail">商品详情与说明（每行一条）</label>
             <textarea id="pmDetail" rows="4" placeholder="填写发货格式、登录要求、质保范围等详细说明..."></textarea>
           </div>
+          <div class="form-field">
+            <label for="pmNote">购买须知</label>
+            <textarea id="pmNote" rows="3"></textarea>
+          </div>
+          <div class="cell-sub" id="pmHint">仅保存修改的字段。西湖规格的人工修改将保留，系列和交付方式固定。</div>
           <div class="form-alert" id="productModalAlert" hidden></div>
           <button type="submit" class="btn-primary btn-block" id="productSubmitBtn">保存商品</button>
         </form>

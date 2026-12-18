@@ -681,7 +681,7 @@
               <div class="delivery-row">
                 <span class="delivery-tag tag-direct">售后人工发货</span>
               </div>
-              <h3 class="product-title"><a href="/item/${escapeHtml(p.category_slug)}?sku=${escapeHtml(p.slug)}">${escapeHtml(p.title)}${p.title === p.short_spec_label ? '' : ' · ' + escapeHtml(p.short_spec_label)}</a></h3>
+              <h3 class="product-title"><a href="/product/${escapeHtml(p.slug)}">${escapeHtml(p.title)}${p.title === p.short_spec_label ? '' : ' · ' + escapeHtml(p.short_spec_label)}</a></h3>
               <p class="product-summary">${escapeHtml(p.summary)}</p>
             </div>
             <div class="product-card-footer">
@@ -693,7 +693,7 @@
                 <span class="stock-meta">${p.unavailable || '可下单'}</span>
               </div>
               <div class="card-actions">
-                <a href="/item/${escapeHtml(p.category_slug)}?sku=${escapeHtml(p.slug)}" class="btn-ghost btn-sm">规格详情</a>
+                <a href="/product/${escapeHtml(p.slug)}" class="btn-ghost btn-sm">规格详情</a>
                 ${
                   isSoldOut
                     ? `<button type="button" class="btn-primary btn-sm" disabled>${escapeHtml(p.unavailable)}</button>`
@@ -1186,69 +1186,58 @@
       }
     });
 
-    document.querySelectorAll('.save-product-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const pid = btn.dataset.productId;
-        const row = btn.closest('tr');
-        const price = row?.querySelector('.price-input')?.value;
-        const stock = row?.querySelector('.stock-input')?.value;
-        if (!stock || !Number.isSafeInteger(Number(stock)) || Number(stock) < 0) return showToast('请核对库存数量');
-        try {
-          await apiRequest(`/api/admin/products/${pid}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ price_cny: Number(price), stock: Number(stock), expectedStock: adminProductMap.get(Number(pid))?.stock }),
-          });
-          showToast('商品价格与库存已更新');
-          window.location.href = '/admin?tab=products';
-        } catch (err) {
-          showToast(err.message);
-        }
-      });
-    });
-
-    document.querySelectorAll('.toggle-soldout-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const pid = btn.dataset.productId;
-        const wasSoldOut = btn.dataset.isSoldout === '1';
-        if (wasSoldOut) {
-          btn.closest('tr')?.querySelector('.stock-input')?.select();
-          return showToast('请填写本站实际可售数量后保存');
-        }
-        btn.disabled = true;
-        try {
-          await apiRequest(`/api/admin/products/${pid}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ stock: 0, expectedStock: adminProductMap.get(Number(pid))?.stock }),
-          });
-          showToast('已将该商品设为售罄');
-          window.location.href = '/admin?tab=products';
-        } catch (err) {
-          showToast(err.message);
-          btn.disabled = false;
-        }
-      });
-    });
-
-    document.querySelectorAll('.delete-product-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const pid = btn.dataset.productId;
-        const title = btn.dataset.productTitle || pid;
-        if (!window.confirm(`确定要下架商品「${title}」吗？该规格将从前台隐藏，历史记录保留。`)) return;
-        btn.disabled = true;
-        try {
-          await apiRequest(`/api/admin/products/${pid}`, { method: 'DELETE' });
-          showToast(`商品「${title}」已下架`);
-          window.location.href = '/admin?tab=products';
-        } catch (err) {
-          showToast(err.message);
-          btn.disabled = false;
-        }
-      });
-    });
-
-    // Add / Edit Product Modal
     const adminProducts = Array.isArray(window.__ADMIN_PRODUCTS__) ? window.__ADMIN_PRODUCTS__ : [];
     const adminProductMap = new Map(adminProducts.map((p) => [Number(p.id), p]));
+    const filters = ['adminSearch','adminCategory','adminSource','adminStatus'].map(id=>document.getElementById(id));
+    function filterProducts() {
+      const [query,category,source,status] = filters.map(el=>el.value.trim().toLowerCase());
+      let count = 0;
+      for (const row of document.querySelectorAll('[data-product-row]')) {
+        const p = adminProductMap.get(Number(row.dataset.productRow));
+        const state = !p.is_active ? 'hidden' : p.available ? 'available' : 'blocked';
+        row.hidden = !!((category && p.category_slug!==category) || (source && p.source!==source) ||
+          (status && status!==state) || ![p.title,p.short_spec_label,p.code,p.category_name,p.summary]
+            .join(' ').toLowerCase().includes(query));
+        if (!row.hidden) count++;
+      }
+      document.getElementById('adminResult').textContent = `共 ${count} 项`;
+    }
+    filters.forEach(el=>el?.addEventListener('input',filterProducts));
+
+    async function updateProduct(product,patch,method='PATCH') {
+      await apiRequest(`/api/admin/products/${product.id}`,{
+        method,body:JSON.stringify({...patch,editVersion:product.editVersion}),
+      });
+      window.location.href = '/admin?tab=products';
+    }
+    for (const row of document.querySelectorAll('[data-product-row]')) {
+      const p = adminProductMap.get(Number(row.dataset.productRow));
+      const price = row.querySelector('.price-input');
+      const stock = row.querySelector('.stock-input');
+      row.querySelector('.save-product-btn').addEventListener('click',async()=>{
+        if (!price.value || !price.reportValidity() || (stock && (!stock.value || !stock.reportValidity()))) {
+          return showToast('请核对售价和数量');
+        }
+        const patch = {};
+        if (Number(price.value)!==p.price_cny) patch.price_cny=Number(price.value);
+        if (stock && Number(stock.value)!==p.stock) patch.stock=Number(stock.value);
+        try { await updateProduct(p,patch); } catch (err) { showToast(err.message); }
+      });
+      row.querySelector('.toggle-soldout-btn')?.addEventListener('click',async()=>{
+        if (!p.stock) {
+          stock.select();
+          return showToast('请填写自营可售数量后保存');
+        }
+        try { await updateProduct(p,{stock:0}); } catch (err) { showToast(err.message); }
+      });
+      row.querySelector('.delete-product-btn').addEventListener('click',async e=>{
+        const action = p.is_active ? '下架' : '上架';
+        if (!window.confirm(`确定${action}「${e.currentTarget.dataset.productTitle}」吗？历史订单保持不变。`)) return;
+        try { await updateProduct(p,{is_active:p.is_active ? 0 : 1},p.is_active ? 'DELETE' : 'PATCH'); }
+        catch (err) { showToast(err.message); }
+      });
+    }
+
     const productModal = document.getElementById('productModal');
     const productModalTitle = document.getElementById('productModalTitle');
     const productModalAlert = document.getElementById('productModalAlert');
@@ -1266,11 +1255,21 @@
       summary: document.getElementById('pmSummary'),
       features: document.getElementById('pmFeatures'),
       detail: document.getElementById('pmDetail'),
+      note: document.getElementById('pmNote'),
     };
 
+    const localOptions = pmFields.category?.innerHTML;
     function openProductModal(product = null) {
       if (!productModal) return;
       if (productModalAlert) productModalAlert.hidden = true;
+      const demand = product?.source==='xihu';
+      pmFields.category.innerHTML=localOptions;
+      pmFields.category.disabled=demand;
+      if (demand) pmFields.category.replaceChildren(new Option(product.category_name+'系列',product.category_slug));
+      pmFields.stock.disabled=demand;
+      pmFields.stock.closest('.form-field').hidden=demand;
+      pmFields.note.value=product?.purchase_note || '';
+      document.getElementById('pmHint').hidden=!demand;
       if (product) {
         if (productModalTitle) productModalTitle.textContent = `编辑商品：${product.title}`;
         pmFields.id.value = String(product.id);
@@ -1281,12 +1280,11 @@
         pmFields.badge.value = product.badge || '';
         pmFields.price.value = String(product.price_cny);
         pmFields.origPrice.value = String(product.original_price_cny || 0);
-        pmFields.stock.value = String(product.stock);
-        pmFields.eta.value = '核实到账后由售后安排发货';
+        pmFields.stock.value = demand ? '' : String(product.stock);
+        pmFields.eta.value = product.eta_text;
         pmFields.summary.value = product.summary || '';
         pmFields.features.value = (product.features || []).join('\n');
-        const allLines = (product.detail_sections || []).flatMap((sec) => sec.items || []);
-        pmFields.detail.value = allLines.join('\n');
+        pmFields.detail.value = product.detailText;
       } else {
         if (productModalTitle) productModalTitle.textContent = '新增商品';
         pmFields.id.value = '';
@@ -1304,6 +1302,7 @@
         pmFields.detail.value = '';
       }
       productModal.hidden = false;
+      productModal.querySelector('.modal-card').scrollTop=0;
     }
 
     document.getElementById('openAddProductBtn')?.addEventListener('click', () => openProductModal(null));
@@ -1326,26 +1325,24 @@
       const pid = pmFields.id.value.trim();
       const payload = {
         category_slug: pmFields.category.value,
-        delivery_type: pmFields.deliveryType.value,
         title: pmFields.title.value,
         short_spec_label: pmFields.shortLabel.value,
         badge: pmFields.badge.value,
         price_cny: Number(pmFields.price.value),
         original_price_cny: Number(pmFields.origPrice.value || 0),
         stock: pmFields.stock.value === '' ? null : Number(pmFields.stock.value),
-        expectedStock: adminProductMap.get(Number(pid))?.stock,
-        eta_text: pmFields.eta.value,
+        purchase_note: pmFields.note.value,
         summary: pmFields.summary.value,
         featuresText: pmFields.features.value,
         detailText: pmFields.detail.value,
       };
       try {
         if (pid) {
-          await apiRequest(`/api/admin/products/${pid}`, {
-            method: 'PATCH',
-            body: JSON.stringify(payload),
-          });
-          showToast('商品信息已保存');
+          const p = adminProductMap.get(Number(pid));
+          const initial = {...p,featuresText:p.features.join('\n')};
+          if (p.source==='xihu') delete payload.stock;
+          for (const k of Object.keys(payload)) if (payload[k]===initial[k]) delete payload[k];
+          return await updateProduct(p,payload);
         } else {
           await apiRequest('/api/admin/products', {
             method: 'POST',

@@ -1,6 +1,6 @@
-// Public catalogue, 2026-12-17 CST. Group and item IDs are source IDs only.
+// Public catalogue, 2026-12-18 CST. Group and item IDs are source IDs only.
 // Unit amounts are per-option priceCents. Never import a reference price or stock.
-export const edition = '20261217-2341';
+export const edition = '20261218-1515';
 
 const ultra = (id, code, spec, fen, scope) => ({
   id, code, title:'Google AI Ultra 5x 代充', spec, fen,
@@ -22,24 +22,24 @@ const muse = (id, code, spec, fen) => ({
   summary:'使用 Gmail 或 Outlook 注册的 Muse 成品账号，附带 '+spec+' 额度。',
   details:['额度按单个账号计算。视频生成能力不在本规格范围内。',
     '登录时请保持网络与常用设备稳定，频繁变更地区、设备或网络可能引发验证。'],
-  note:'请核对额度档位，收到后及时检查首次登录和可用额度。建议稳定使用 7 天后再调整安全设置。',
+  note:'请核对额度档位，下单后 24 小时内及时检查首次登录和可用额度。建议稳定使用 7 天后再调整安全设置。',
 });
 
 export const groups = [
   { id:1, slug:'gemini', name:'Gemini', accent:'#60a5fa', items:[
     { id:1, code:'sub3', title:'Pro 小米渠道', spec:'直充3月', fen:2800,
       summary:'个人 Google AI Pro 三个月直充，包含 Gemini Advanced 和 Google One 会员权益，非学生方案。',
-      details:['仅限符合条件的个人 Google 账号。不能有生效的 Google One 或 AI Pro 订阅，也不能处于家庭组中。',
+      details:['仅限符合条件的个人 Gmail 账号。不能有生效的 Google One 或 AI Pro 订阅，也不能处于家庭组中。',
         '学校或企业托管账号不适用。新注册和批量注册的账号可能不符合要求。',
         '模型及 Antigravity 权限还受地区、账号、网络及平台政策影响，开通订阅不保证这些功能持续可用。'],
       note:'请先确认订阅、地区和家庭组状态。高峰期可能需等待超过 12 小时，不适合急用。如需授权或兑换，请本人在官方页面完成。',
     },
-    { id:21, code:'sku-8fd42348', title:'Pro 小米渠道', spec:'3月成品-支持反重力', fen:10689,
+    { id:21, code:'sku-8fd42348', title:'Pro 小米渠道', spec:'3月成品-支持反重力', fen:11770,
       summary:'三个月 Gemini Pro 成品账号，仅适用于 Antigravity（反重力）。',
       details:['可用模型包括 Gemini 4 Argon、Claude 和 Carbon。Claude 与 Gemini 4 分别计算额度，具体模型随平台更新。',
         '其他客户端、代理转发或非官方调用可能导致封禁。需满足美区使用环境要求。',
-        '账号仅经过一次验证，登录时仍可能需要本人完成进一步验证。'],
-      note:'请先确认使用地区与客户端。收到后请在 3 小时内检查首次登录，避免立即变更安全设置。能否持续访问受平台风控影响。',
+        '账号仅经过一次验证，首次使用仍可能要求本人完成自拍验证。'],
+      note:'请先确认使用地区与客户端。请在下单后 3 小时内核对首次登录，避免立即变更安全设置。能否持续访问受平台风控影响。',
     },
   ]},
   { id:8, slug:'gemini-ultra', name:'Gemini Ultra', accent:'#a78bfa', items:[
@@ -77,15 +77,15 @@ export const groups = [
   { id:5, slug:'claude', name:'Claude', accent:'#f59e0b', items:[
     { id:16, code:'sku-32f2390e', title:'Claude 免k pro成品号', spec:'Claude 免k pro成品号', fen:32200,
       summary:'Claude Pro 成品账号，注册邮箱不属于 Outlook 或 Gmail。',
-      details:['可配置 Claude Cage。使用时需满足美区网络环境要求，登录与使用还受平台风控影响。'],
-      note:'请先确认使用地区和设备条件。收到后及时核对首次登录和订阅有效期，使用时保持环境稳定。',
+      details:['账号地区有美国、新加坡和瑞典。美国地区供应有限，请先确认当前可选地区。可配置 Claude Cage。'],
+      note:'请核对首次登录和 30 天订阅状态，确认账号地区与使用环境相符。平台风控可能影响后续登录。',
     },
   ]},
   { id:6, slug:'group-1ca3b3ea', name:'账号', accent:'#38bdf8', items:[
     { id:13, code:'sku-232c2c54', title:'Google邮箱账户', spec:'随机地区 · 15天以上 · 带2FA', fen:1400,
       summary:'个人 Gmail 账号，注册已满 15 天，地区随机，带双重验证。此规格不能发送邮件。',
-      details:['不支持指定地区。恢复电话支持中国大陆号码。设备与网络环境稳定后再调整安全设置，过早更改可能触发额外验证。'],
-      note:'需要发信或指定地区时请勿选择。请在收到后 12 小时内核对首次登录。请自行保管账号安全信息。',
+      details:['不支持指定地区。恢复电话支持中国大陆号码。首次登录后 7–15 天内请保持安全设置不变，过早更改可能触发额外验证。'],
+      note:'需要发信或指定地区时请勿选择。请在下单后 12 小时内核对首次登录。请自行保管账号安全信息。',
     },
     { id:14, code:'sku-1e9b4dba', title:'多邻国Super会员', spec:'多邻国Super会员个人版月卡', fen:300,
       summary:'多邻国 Super 个人版月卡，有效会员期从兑换日开始计算。',

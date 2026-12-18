@@ -48,90 +48,132 @@ function identity({group,item,price}) {
   };
 }
 
-function conflict(entry,rows,key) {
+// Only the signed-off preceding machine edition may supply an old price.
+// Human edits never qualify as a previous machine price.
+const previousRevision = '20261217-2341-f8b19fd258f638bf1f3912e9';
+const previousPrices = new Map([['sku-8fd42348',110]]);
+const independent = new Set(['gemini-pro-1m-direct','gemini-ultra-5x-family']);
+const historical = new Set(Object.values(XIHU_SKU_TO_SLUG).filter(s=>!independent.has(s)));
+export function reservedSlug(slug) {
+  return slug.startsWith('xh-') || historical.has(slug);
+}
+
+export function fingerprint(row,fields,version) {
+  return digest([fields,version,row.slug,row.category_slug,row.title,row.short_spec_label,row.badge,
+    row.delivery_type,row.eta_text,row.price_cny,row.original_price_cny,
+    row.summary,row.features_json,row.detail_sections_json,row.purchase_note,row.is_active]);
+}
+
+function demandFields(entry,row) {
+  if (!row) return [];
+  try {
+    const audit = JSON.parse(row.seo_keywords);
+    const key = identity(entry);
+    if (audit.locked || audit.manual || row.locked) return null;
+    if (audit.mode === 'admin-demand' && audit.key === key.slug &&
+        audit.digest === fingerprint(row,audit.fields,audit.version) && Array.isArray(audit.fields) &&
+        row.category_slug === key.category_slug && row.delivery_type === manualDelivery) {
+      return audit.fields;
+    }
+    if (audit.version === previousRevision) key.price_cny = previousPrices.get(entry.item.code) ?? entry.price;
+    else if (audit.version !== revision) return null;
+    if (audit.mode !== 'on-demand' || audit.before !== null ||
+        JSON.stringify(audit.key) !== JSON.stringify(key) ||
+        Object.keys(key).some(k=>row[k] !== key[k]) || row.summary !== entry.item.summary ||
+        row.badge !== '按需人工接单' || row.eta_text !== manualEta || row.original_price_cny !== 0 ||
+        row.features_json !== '[]' || row.detail_sections_json !== '[]' || row.purchase_note !== '') return null;
+    return [];
+  } catch { return null; }
+}
+
+function legacyConflict(entry,previous,native) {
   const old = bindings.get(entry.item.code);
-  const previous = rows.get(entry.localSlug);
-  const current = rows.get(key.slug);
-  if ([previous,current,rows.get(entry.slug)].some(r=>r && r.is_active !== 1)) return '已下架';
-  if (current && (Object.keys(key).some(k=>current[k] !== key[k]) ||
-      !validMarker(current,key))) return '商品信息变更';
+  if ([previous,native].some(r=>r?.locked)) return '历史商品已锁定';
+  if ([previous,native].some(r=>r && r.is_active !== 1)) return '历史商品已下架';
   if (previous && old) {
     const [,category,title,spec,price] = old;
     if (previous.category_slug !== category || previous.title !== title || previous.short_spec_label !== spec ||
-        ![price,entry.price].includes(previous.price_cny)) return '商品信息变更';
+        ![price,entry.price].includes(previous.price_cny)) return '历史商品信息变更';
   }
-  const native=rows.get(entry.slug);
+  const key = identity(entry);
   if (native && (old || native.title !== key.title || native.short_spec_label !== key.short_spec_label ||
     native.price_cny !== key.price_cny || native.category_slug !== key.category_slug ||
     native.delivery_type !== manualDelivery)) return '商品信息变更';
   return '';
 }
 
-function validMarker(row,key) {
-  try {
-    const audit = JSON.parse(row.seo_keywords);
-    return audit.mode === 'on-demand' && audit.before === null &&
-      /^\d{8}-\d{4}-[a-f0-9]{24}$/.test(audit.version) &&
-      JSON.stringify(audit.key) === JSON.stringify(key);
-  } catch { return false; }
-}
-
 function marker(entry) {
   return JSON.stringify({mode:'on-demand',version:revision,before:null,key:identity(entry)});
 }
 
-function project(entry,unavailable) {
+function project(entry,row,fields,unavailable) {
   const {group,item,slug,price} = entry;
   const status = unavailable ? '该规格暂不接受订单。'
     : '下单后在本站付款，售后核实到账后按需人工发货。联系售后 QQ 只需订单号，切勿发送登录资料或查单码。需要授权或兑换时请本人在官方页面完成。';
+  const value = (field,fallback) => fields.includes(field) ? row[field] : fallback;
+  const title = value('title',item.title);
+  const spec = value('short_spec_label',item.spec);
+  const note = value('purchase_note',item.note);
   return {
-    // Negative public IDs cannot be mistaken for a pre-release database ID.
-    id:-item.id, slug, category_slug:group.slug, category_name:group.name, category_accent:group.accent,
-    title:item.title, short_spec_label:item.spec, badge:'', price_cny:price, original_price_cny:0,
+    id:-item.id,slug,category_slug:group.slug,category_name:group.name,category_accent:group.accent,
+    title,short_spec_label:spec,badge:value('badge',''),price_cny:value('price_cny',price),
+    original_price_cny:value('original_price_cny',0),
     available:!unavailable,review_hold:false,unavailable,delivery_type:manualDelivery,eta_text:unavailable || manualEta,
-    summary:item.summary, features:[item.spec], purchase_note:item.note,
-    seo_keywords:[group.name,item.title,item.spec].join(','),
+    summary:value('summary',item.summary),features:value('features',[spec]),purchase_note:note,
+    seo_keywords:[group.name,title,spec].join(','),
     detail_sections:[
-      {title:'商品说明与限制',items:item.details},
-      {title:'购买须知',items:[item.note]},
+      ...value('detail_sections',[{title:'商品说明与限制',items:item.details}]),
+      ...(note ? [{title:'购买须知',items:[note]}] : []),
       {title:'本站交付',items:[status]},
     ],
   };
 }
 
-// A per-request view. The checkout transaction rebuilds it from fresh rows.
-// Public output contains no raw product data, private stock bindings or upstream fields.
+// A single view for SSR, search, administration and the order transaction.
+// Only the public projection leaves the server on unauthenticated routes.
 export function catalogFor(rows) {
-  const active = rows.filter(r => r.is_active === 1 && Number.isSafeInteger(r.id) && r.id > 0);
   const bySlug = new Map(rows.map(r => [r.slug,r]));
   if (bySlug.size !== rows.length) throw new Error('商品标识冲突');
-  const reserved = new Set();
-  const orders = new Map();
+  const records = new Map();
   const aliases = new Map();
-  function bind(product,row,entry) {
-    if (product.available) {
-      product.quote = digest([revision,product.id,product.slug,product.title,product.short_spec_label,
-        product.price_cny,entry ? identity(entry).slug : row.id]);
-      orders.set(product.id,{product,row,entry});
+  const products = [], other = [];
+  function bind(product,row,entry,conflict,fields,dependencies=[]) {
+    const listed = [row,...dependencies].every(r=>!r || r.is_active===1);
+    if (listed && product.available) {
+      product.quote = digest([revision,product,entry ? identity(entry).slug : row.id]);
     }
-    return product;
+    const admin = {
+      ...product, source:entry ? 'xihu' : 'local', code:entry?.item.code || product.slug,
+      is_active:listed ? 1 : 0,editable:!conflict,lockedFields:fields,
+      editVersion:digest([revision,product.id,product.slug,row,dependencies]),
+      detailText:product.detail_sections.slice(0,product.purchase_note ? -2 : -1)
+        .flatMap(s=>s.items).join('\n'),
+      ...(!entry ? {stock:row.stock} : {}),
+    };
+    records.set(product.id,{product,admin,row,entry,key:entry && identity(entry)});
+    if (listed) (entry ? products : other).push(product);
   }
-  const products = entries.map(entry => {
-    reserved.add(entry.localSlug);
-    const key = identity(entry);
-    const product = bind(project(entry,conflict(entry,bySlug,key)),bySlug.get(key.slug),entry);
-    if (entry.localSlug !== entry.slug && bySlug.has(entry.localSlug)) aliases.set(entry.localSlug,product);
-    return product;
-  });
-  const other = active.filter(row => !reserved.has(row.slug) && !row.slug.startsWith('xh-'))
-    .map(row => {
-      const {stock,...p} = storefrontProduct(row);
-      return bind({...p,available:stock>0,unavailable:p.review_hold?'交付受限':stock>0?'':'暂不可购'},row);
-    });
+  for (const entry of entries) {
+    const row = bySlug.get(identity(entry).slug);
+    const previous = bySlug.get(entry.localSlug);
+    const native = bySlug.get(entry.slug);
+    const fields = demandFields(entry,row);
+    const conflict = legacyConflict(entry,previous,native) || (fields ? '' : '商品信息变更');
+    const unavailable = conflict || (row && row.is_active !== 1 ? '已下架' : '');
+    const product = project(entry,row,fields || [],unavailable);
+    bind(product,row,entry,conflict,fields || [],[previous,native]);
+    if (entry.localSlug !== entry.slug && previous && records.get(product.id).admin.is_active) aliases.set(entry.localSlug,product);
+  }
+  for (const row of rows) {
+    if (reservedSlug(row.slug) || !Number.isSafeInteger(row.id) || row.id <= 0) continue;
+    const {stock,...p} = storefrontProduct(row);
+    const unavailable = row.is_active !== 1 ? '已下架' : p.review_hold ? '交付受限' : stock>0 ? '' : '暂不可购';
+    bind({...p,available:!unavailable,unavailable},row,null,p.review_hold || row.locked,[]);
+  }
 
   async function resolve(tx,id,quote) {
-    const match = orders.get(id);
-    if (!match || quote !== match.product.quote) return null;
+    const match = records.get(id);
+    if (!match?.product.quote || quote !== match.product.quote) return null;
     const {product,row,entry} = match;
     if (!entry) return {...product,stock:row.stock,stockSlug:row.slug};
     let localId = row?.id;
@@ -152,5 +194,6 @@ export function catalogFor(rows) {
     return {...product,id:localId,onDemand:true,
       title:product.title === product.short_spec_label ? product.title : product.title+' · '+product.short_spec_label};
   }
-  return { products, other, aliases, resolve };
+  const adminProducts = Array.from(records.values(),r=>r.admin);
+  return { products, other, all:[...products,...other], aliases, resolve, records, adminProducts };
 }
