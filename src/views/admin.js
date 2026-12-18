@@ -1,4 +1,3 @@
-import { renderOriginalNotes } from './original-notes.js';
 import { config } from '../config.js';
 import { escapeHtml, formatCny, formatDateTime, getStatusMeta, safeJsonForScript } from '../utils.js';
 
@@ -367,14 +366,13 @@ export function renderAdminPage({
             <textarea id="pmDetail" rows="4" placeholder="填写发货格式、登录要求、质保范围等详细说明..."></textarea>
           </div>
           <div class="form-field" hidden>
-            <label for="pmExtraNote">补充说明（来源原文）</label>
+            <label for="pmExtraNote">重要提示</label>
             <textarea id="pmExtraNote" rows="3" readonly></textarea>
           </div>
           <div class="form-field">
             <label for="pmNote">购买须知</label>
             <textarea id="pmNote" rows="3"></textarea>
           </div>
-          ${products.map(p=>renderOriginalNotes(p)).join('')}
           <div class="cell-sub" id="pmHint">仅保存修改的字段。西湖规格的人工修改将保留，系列和交付方式固定。</div>
           <div class="form-alert" id="productModalAlert" hidden></div>
           <button type="submit" class="btn-primary btn-block" id="productSubmitBtn">保存商品</button>

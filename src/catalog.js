@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { edition, groups } from './catalog-data.js';
-import { sourceCopy, referenceCopy, seriesCopy } from './catalog-copy.js';
+import { sourceCopy } from './catalog-copy.js';
 import { manualDelivery, manualEta, storefrontProduct } from './fulfillment.js';
 import { XIHU_SKU_TO_SLUG } from './xihu-sync.js';
 
@@ -19,7 +19,7 @@ const digest = data => createHash('sha256').update(JSON.stringify(data)).digest(
 // A copy release must not change physical identities, archived machine rows
 // or self-managed quotes. A stale admin edit still sees a new version.
 const storageRevision = '20261218-1515-8a14a6682444b95a9a5122b3';
-export const revision = edition + '-' + digest([groups,[...bindings],sourceCopy,referenceCopy,seriesCopy]);
+export const revision = edition + '-' + digest([groups,[...bindings],sourceCopy]);
 export const categories = groups.map(({id,slug,name,accent}) => ({id,slug,name,accent}));
 export function roundFen(fen) {
   if (!Number.isSafeInteger(fen) || fen < 1 || !Number.isSafeInteger(fen + 499)) {
@@ -42,7 +42,7 @@ unique(groups.map(g => g.slug));
 unique(entries.map(e => e.item.id));
 unique(entries.map(e => e.item.code));
 unique(entries.map(e => e.localSlug));
-if (entries.some(e=>!sourceCopy[e.item.code]) || Object.keys(referenceCopy).some(k=>!sourceCopy[k])) {
+if (entries.some(({item})=>!sourceCopy[item.code]?.detailMarkdown || !sourceCopy[item.code].preOrderNotice)) {
   throw new Error('Incomplete source copy');
 }
 for (const [code,copy] of Object.entries(sourceCopy)) {
@@ -155,17 +155,24 @@ export function editableSections(product) {
   return product.id < 0 ? sections.filter(s=>!s.sourceExtra) : sections;
 }
 
-// Only the reviewed heading + bullet syntax gets structural rendering.
-// All other text remains one escaped, whitespace-preserving block.
+// Recognise only the reviewed plain headings, lists and paragraphs. Keep
+// the unmodified Markdown separately for the merchant's detail field.
 function sourceSections(markdown) {
-  const blocks = markdown.split('\n\n').map(block=>block.split('\n'));
-  if (blocks.every(([heading,...lines])=>heading.startsWith('### ') &&
-      lines.length && lines.every(line=>line.startsWith('- ')))) {
-    return blocks.map(([heading,...lines])=>({
-      title:heading.slice(4),items:lines.map(line=>line.slice(2)),sourceList:true,
-    }));
-  }
-  return [{title:'商品说明与限制',items:[markdown]}];
+  return markdown.split(/\n(?=#{2,3} )/u).map(block=>{
+    const lines = block.split('\n');
+    const heading = /^(#{2,3}) (.+)$/u.exec(lines[0]);
+    if (heading) {
+      const bullets = lines.slice(1).filter(Boolean);
+      if (bullets.length && bullets.every(s=>s.startsWith('- '))) {
+        return {title:heading[2],level:heading[1].length,sourceList:true,items:bullets.map(s=>s.slice(2))};
+      }
+    }
+    const paragraphs = block.split('\n\n');
+    if (paragraphs.every(s=>/^\d+\. /u.test(s))) {
+      return {title:'',numbered:true,items:paragraphs.map(s=>s.replace(/^\d+\. /u,''))};
+    }
+    return {title:'',paragraphs:true,items:paragraphs.map(s=>s.replaceAll('\n',' '))};
+  });
 }
 
 function project(entry,row,fields,unavailable) {
@@ -176,20 +183,13 @@ function project(entry,row,fields,unavailable) {
   const value = (field,fallback) => fields.includes(field) ? row[field] : fallback;
   const title = value('title',item.title);
   const spec = value('short_spec_label',item.spec);
-  const note = value('purchase_note',copy.preOrderNotice ?? item.note);
-  const markdown = fields.includes('detail_sections') ? undefined : copy.detailMarkdown;
-  // One read-only reference, separate from editable store terms and fulfilment.
-  // Do not reintroduce source text over a merchant override or a changed option.
-  const original = !unavailable && title===item.title && spec===item.spec
-    ? {...copy,...referenceCopy[item.code],seriesDetail:seriesCopy[group.slug] ?? ''} : null;
-  if (original) {
-    if (fields.includes('summary')) delete original.description;
-    if (fields.includes('features')) delete original.highlights;
-    if (fields.includes('detail_sections')) delete original.detailMarkdown;
-    if (fields.includes('purchase_note')) delete original.preOrderNotice;
-  }
+  // A withdrawn offer still needs its correct fields in the merchant editor.
+  // Keep manual overrides and never bind terms across a changed title or tier.
+  const terms = (!unavailable || unavailable==='已下架') && title===item.title && spec===item.spec
+    ? sourceCopy[item.code] : {};
+  const note = value('purchase_note',terms.preOrderNotice ?? item.note);
+  const markdown = fields.includes('detail_sections') ? undefined : terms.detailMarkdown;
   return {
-    ...(original ? {original} : {}),
     id:-item.id,slug,category_slug:group.slug,category_name:group.name,category_accent:group.accent,
     title,short_spec_label:spec,badge:value('badge',''),price_cny:value('price_cny',price),
     original_price_cny:value('original_price_cny',0),
@@ -199,9 +199,9 @@ function project(entry,row,fields,unavailable) {
     seo_keywords:[group.name,title,spec].join(','),
     ...(markdown !== undefined ? {detailMarkdown:markdown} : {}),
     detail_sections:[
+      ...(terms.extraNote ? [{title:'重要提示：',items:[terms.extraNote],sourceExtra:true}] : []),
       ...(markdown !== undefined ? sourceSections(markdown)
         : value('detail_sections',item.details.length ? [{title:'商品说明与限制',items:item.details}] : [])),
-      ...(copy.extraNote ? [{title:'补充说明',items:[copy.extraNote],sourceExtra:true}] : []),
       ...(note ? [{title:'购买须知',items:[note]}] : []),
       {title:'本站交付',items:[status]},
     ],

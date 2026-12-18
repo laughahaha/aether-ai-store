@@ -34,13 +34,6 @@
   const support = document.getElementById('supportDialog');
   let submitting = false;
 
-  function showOriginalNotes(slug) {
-    document.querySelectorAll('[data-original-sku]').forEach(panel => {
-      panel.hidden = panel.dataset.originalSku !== slug;
-      if (panel.hidden) panel.open = false;
-    });
-  }
-
   function openSupport(created = false) {
     if (!support || support.open) return;
     document.getElementById('supportTitle').textContent = created ? '订单已创建' : '联系售后';
@@ -766,6 +759,16 @@
     }
 
     function renderWorkspaceProduct(p) {
+      // Swap the already escaped server-rendered sections. No second formatter
+      // or source HTML parser when switching specifications.
+      if (p.id !== selectedProduct.id) {
+        const template = document.querySelector(`template[data-detail-id="${p.id}"]`);
+        if (!template || !wsEls.editorialBody) return;
+        const previous = Array.from(wsEls.editorialBody.childNodes);
+        wsEls.editorialBody.replaceChildren(template.content);
+        template.content.append(...previous);
+        template.dataset.detailId = selectedProduct.id;
+      }
       selectedProduct = p;
       const isSoldOut = !p.available;
       const eta = p.eta_text || '核实到账后由售后安排发货';
@@ -786,7 +789,6 @@
       }
       if (wsEls.title) wsEls.title.textContent = p.title;
       if (wsEls.summary) wsEls.summary.textContent = p.summary;
-      showOriginalNotes(p.slug);
       if (wsEls.featurePills) {
         wsEls.featurePills.innerHTML = (p.features || [])
           .map((f) => `<span class="ws-feature-chip">${p.id<0 ? '' : '✓ '}${escapeHtml(f)}</span>`)
@@ -797,22 +799,6 @@
       if (wsEls.metaStatus) {
         wsEls.metaStatus.textContent = p.unavailable || '可下单';
         wsEls.metaStatus.className = isSoldOut ? 'status-text-rose' : 'status-text-emerald';
-      }
-
-      if (wsEls.editorialBody) {
-        const sections =
-          Array.isArray(p.detail_sections) && p.detail_sections.length
-            ? p.detail_sections
-            : [{ title: '权益说明', items: p.features || [] }];
-        wsEls.editorialBody.innerHTML = sections
-          .map(
-            (sec) => `
-          <div class="editorial-section${sec.sourceList ? ' source-list' : ''}">
-            <h3>${escapeHtml(sec.title)}</h3>
-            <ul>${(sec.items || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
-          </div>`
-          )
-          .join('');
       }
 
       if (wsEls.discountPill) {
@@ -1272,7 +1258,6 @@
       if (!productModal) return;
       if (productModalAlert) productModalAlert.hidden = true;
       const demand = product?.source==='xihu';
-      showOriginalNotes(product?.slug);
       pmFields.category.innerHTML=localOptions;
       pmFields.category.disabled=demand;
       if (demand) pmFields.category.replaceChildren(new Option(product.category_name+'系列',product.category_slug));

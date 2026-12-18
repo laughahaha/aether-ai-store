@@ -2277,51 +2277,35 @@ textarea {
   font-weight: 700;
 }
 
-.original-notes {
-  --note-pad: clamp(16px, 3vw, 24px);
-  background: linear-gradient(115deg, #11233088, #14182a88);
-  border: 1px solid #334453;
-  border-radius: var(--radius-md);
-  scroll-margin-top: 82px;
-}
-.original-notes summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 56px;
-  padding: 0 var(--note-pad);
-  cursor: pointer;
-  list-style: none;
-  border-radius: inherit;
-}
-.original-notes summary::-webkit-details-marker { display: none; }
-.original-notes summary:focus-visible { outline: 2px solid #7dd3fc; }
-.original-notes summary:hover { background: #7dd3fc0a; }
-.original-notes summary svg { color: #88d7f0; flex-shrink: 0; }
-.original-notes summary strong { font-size: 15px; }
-.original-notes summary span { color: #a4bacb; font-size: 12px; }
-.original-chevron { margin-left: auto; }
-.original-notes[open] .original-chevron { transform: rotate(180deg); }
-.original-content {
-  padding: 0 var(--note-pad) var(--note-pad);
-  font-size: 14px;
+.delivery-scope, .detail-tip {
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--text-secondary);
+  font-size: 13px;
   line-height: 1.8;
-  color: #c2cbd8;
+  border-left: 3px solid var(--card-accent, #60a5fa);
+  background: rgba(96, 165, 250, 0.05);
   overflow-wrap: anywhere;
 }
-.original-scope {
-  padding: 10px 14px;
-  border-left: 3px solid #6dcbe6;
-  background: #7dd3fc0c;
-  color: #cee8f4;
-  font-size: 13px;
+.delivery-scope strong { display: block; color: var(--text); }
+.detail-tip { white-space: break-spaces; color: var(--text); }
+.detail-copy h2 { margin: 0 0 10px; font-size: 15.5px; }
+.detail-copy h2, .source-copy .editorial-section ol li {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
 }
-.original-content section { margin-top: 18px; }
-.original-content section + section { border-top: 1px solid var(--border); padding-top: 16px; }
-.original-content h3 { margin: 0 0 6px; color: var(--text); font-size: 15px; }
-.original-content ul { margin: 0; padding-left: 1.35em; list-style: disc; }
-.original-content li::marker { color: #7dc1d5; }
-.original-content :is(p, li) { margin: 0; white-space: break-spaces; }
+.detail-copy p { margin: 0; overflow-wrap: anywhere; font-size: 13.5px; color: var(--text-secondary); }
+.detail-copy p + p, .detail-copy ol + ol { margin-top: 12px; }
+.source-copy .editorial-section ol {
+  list-style: decimal-leading-zero;
+  padding-left: 2em;
+  margin: 0;
+}
+.source-copy .detail-copy ol { list-style: decimal; }
+.source-copy .editorial-section ol li { padding-left: 4px; }
+.source-copy .editorial-section ol li + li { margin-top: 10px; }
+.source-copy .editorial-section ol li::before { content: none; }
+.source-copy .editorial-section ol li::marker { color: var(--card-accent, #60a5fa); }
 
 /* Sticky Purchase & Spec Switcher */
 .workspace-sidebar {

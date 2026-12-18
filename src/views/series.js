@@ -1,7 +1,6 @@
 import { escapeHtml, formatCny, safeJsonForScript } from '../utils.js';
 import { config } from '../config.js';
 import { getCategoryIconSvg } from './layout.js';
-import { renderOriginalNotes } from './original-notes.js';
 
 export function renderSeriesPage({ category, seriesProducts, selectedProduct, allCategories }) {
   const current = selectedProduct || seriesProducts[0];
@@ -68,16 +67,15 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
             </div>
           </div>
 
-          ${seriesProducts.map(p => renderOriginalNotes(p, p.id === current.id)).join('')}
-
           <div class="detail-editorial-card glass-card">
             <div class="editorial-head">
               <h2>商品详情与说明</h2>
               <button type="button" class="btn-ghost btn-xs" id="toggleEditorialBtn" aria-expanded="true">收起</button>
             </div>
-            <div class="editorial-body" id="wsEditorialBody">
-              ${renderDetailSectionsHtml(current)}
-            </div>
+            <div class="editorial-body" id="wsEditorialBody">${renderDetailSectionsHtml(current)}</div>
+            ${seriesProducts.filter(p=>p.id!==current.id).map(p=>
+              `<template data-detail-id="${p.id}">${renderDetailSectionsHtml(p)}</template>`
+            ).join('')}
           </div>
         </div>
 
@@ -195,6 +193,21 @@ export function renderDetailSectionsHtml(product) {
     ? product.detail_sections
     : [{ title: '权益说明', items: product.features || [] }];
 
+  if (product.id < 0) {
+    const delivery = sections.at(-1);
+    const detail = sections.slice(0,product.purchase_note ? -2 : -1);
+    const scope = product.slug==='xh-sub3'
+      ? '下文涉及提交账号的步骤不适用于本站，切勿提供账号或登录凭据。'
+      : /自动开通|自动秒发/u.test(product.purchase_note) ? '下文的自动开通或秒发不适用于本站。' : '';
+    const notice = product.purchase_note ? `
+      <section class="editorial-section purchase-notice">
+        <h3>购买须知</h3>
+        <ol>${product.purchase_note.split('\n').map(t=>`<li>${escapeHtml(t)}</li>`).join('')}</ol>
+      </section>` : '';
+    return `
+      <div class="delivery-scope"><strong>本站交付</strong>${escapeHtml(delivery.items[0])}${product.available ? scope : ''}</div>
+      ${detail.map(renderSourceSection).join('')}${notice}`;
+  }
   return sections
     .map(
       (sec) => `
@@ -206,4 +219,22 @@ export function renderDetailSectionsHtml(product) {
     </div>`
     )
     .join('');
+}
+
+// Only local templates determine HTML. Source strings are inert, even when
+// they contain URLs, Markdown links or text that looks like markup.
+function renderSourceSection(section) {
+  const title = escapeHtml(section.title);
+  const lines = section.items.map(escapeHtml);
+  if (section.sourceExtra) return `<p class="detail-tip"><strong>${title}</strong>${lines[0]}</p>`;
+  if (section.paragraphs) {
+    return `<div class="editorial-section detail-copy">${lines.map(t=>`<p>${t}</p>`).join('')}</div>`;
+  }
+  if (section.numbered) {
+    // The source presents each blank-line-separated item as its own list.
+    return `<div class="editorial-section detail-copy">${lines.map(t=>`<ol><li>${t}</li></ol>`).join('')}</div>`;
+  }
+  const heading = section.level===2 ? `<h2>${title}</h2>` : `<h3>${title}</h3>`;
+  return `<section class="editorial-section detail-copy${section.sourceList ? ' source-list' : ''}">${heading}
+    <ul>${lines.map(t=>`<li>${t}</li>`).join('')}</ul></section>`;
 }
