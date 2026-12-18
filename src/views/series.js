@@ -1,5 +1,4 @@
 import { escapeHtml, formatCny, safeJsonForScript } from '../utils.js';
-import { config } from '../config.js';
 import { getCategoryIconSvg } from './layout.js';
 
 export function renderSeriesPage({ category, seriesProducts, selectedProduct, allCategories }) {
@@ -165,7 +164,6 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
               <button type="button" class="btn-primary btn-block" id="wsBuyNowBtn" data-product-id="${current.id}" ${isSoldOut ? 'disabled' : ''}>
                 ${current.unavailable ? current.unavailable + ' · 暂不可下单' : '立即购买'}
               </button>
-              <button type="button" class="btn-ghost copy-qq-btn" data-qq="${escapeHtml(config.afterSalesQQ)}">咨询售后 QQ ${escapeHtml(config.afterSalesQQ)}（复制）</button>
             </div>
           </div>
         </aside>
@@ -184,7 +182,7 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
   <script>window.__SERIES_WORKSPACE__ = ${safeJsonForScript({
     categorySlug: category.slug,
     selectedProductId: current.id,
-    products: seriesProducts,
+    products: seriesProducts.map(p => p.id < 0 ? { ...p, detail_sections: p.detail_sections.slice(0, -1) } : p),
   })};</script>`;
 }
 
@@ -194,19 +192,13 @@ export function renderDetailSectionsHtml(product) {
     : [{ title: '权益说明', items: product.features || [] }];
 
   if (product.id < 0) {
-    const delivery = sections.at(-1);
     const detail = sections.slice(0,product.purchase_note ? -2 : -1);
-    const scope = product.slug==='xh-sub3'
-      ? '下文涉及提交账号的步骤不适用于本站，切勿提供账号或登录凭据。'
-      : /自动开通|自动秒发/u.test(product.purchase_note) ? '下文的自动开通或秒发不适用于本站。' : '';
     const notice = product.purchase_note ? `
       <section class="editorial-section purchase-notice">
         <h3>购买须知</h3>
         <ol>${product.purchase_note.split('\n').map(t=>`<li>${escapeHtml(t)}</li>`).join('')}</ol>
       </section>` : '';
-    return `
-      <div class="delivery-scope"><strong>本站交付</strong>${escapeHtml(delivery.items[0])}${product.available ? scope : ''}</div>
-      ${detail.map(renderSourceSection).join('')}${notice}`;
+    return detail.map(renderSourceSection).join('') + notice;
   }
   return sections
     .map(

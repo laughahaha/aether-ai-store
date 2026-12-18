@@ -34,10 +34,8 @@
   const support = document.getElementById('supportDialog');
   let submitting = false;
 
-  function openSupport(created = false) {
+  function openSupport() {
     if (!support || support.open) return;
-    document.getElementById('supportTitle').textContent = created ? '订单已创建' : '联系售后';
-    document.getElementById('supportReturn').textContent = created ? '返回订单并查看付款方式' : '返回订单';
     document.getElementById('supportFeedback').textContent = '';
     support.showModal();
   }
@@ -252,8 +250,6 @@
         activeOrderDraft = null;
         activeCheckoutResult = res;
         openCheckoutDrawer();
-        document.querySelector('#cartDrawerBody [data-support-open]')?.focus({preventScroll:true});
-        openSupport(true);
       } catch (err) {
         if (alertEl) {
           alertEl.textContent = err.message;

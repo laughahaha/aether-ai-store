@@ -27,6 +27,7 @@ test('whole text fields, explicit empties, held defaults and separate store fulf
     if (admin.extraNote) assert.equal(product.detail_sections[0].items[0],admin.extraNote);
     const html=renderDetailSectionsHtml(product);
     assert.equal(renderDetailSectionsHtml(admin),html);
+    assert.doesNotMatch(html,/本站交付|delivery-scope/);
     assert.equal(html.split('>购买须知<').length,2);
     assert.doesNotMatch(html,/原站商品说明|data-original-|<a\b|<script|<form|<img|<iframe|<input|javascript:/iu);
     assert.doesNotMatch(JSON.stringify(product),/粘贴|复制完整|填.{0,8}密码|输入.{0,8}密钥|备用码|登录教程|导入 RT|2fa[.]|授权地址|自动化工具|api\/auth\/session|<script|javascript:/iu);
@@ -86,7 +87,7 @@ test('direct three-month detail includes all delivery and exclusion bullets in o
     '因个人网络环境或违反官方政策导致订阅失效、Antigravity 封禁的，不在质保范围内',
   ]);
   const html=renderDetailSectionsHtml(product);
-  assert.match(html,/不适用于本站，切勿提供账号或登录凭据/);
+  assert.doesNotMatch(html,/下文涉及提交账号的步骤/);
   for(const section of sections.slice(1,5)) {
     assert.ok(admin.detailText.includes(['### '+section.title,...section.items.map(s=>'- '+s)].join('\n')));
     for (const line of section.items) assert.ok(html.includes('<li>'+line+'</li>'));
@@ -104,7 +105,9 @@ test('escaped detail and notice, default notices, and withdrawn editor fields',(
   for (const id of [-14,-15,-16]) {
     const p=catalogFor([]).records.get(id).product;
     assert.equal(p.purchase_note.split('\n').length,3);
-    assert.match(renderDetailSectionsHtml(p),/下文的自动开通或秒发不适用于本站/);
+    const rendered=renderDetailSectionsHtml(p);
+    assert.doesNotMatch(rendered,/下文的自动开通或秒发不适用于本站/);
+    for (const line of p.purchase_note.split('\n')) assert.ok(rendered.includes('<li>'+line+'</li>'));
   }
 });
 

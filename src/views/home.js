@@ -176,14 +176,6 @@ export function renderHomePage({ categories, products, other = [], initialQuery 
           <a href="/orders" class="btn-ghost">查询已有订单</a>
           <button type="button" class="btn-ghost copy-qq-btn" data-qq="${escapeHtml(config.afterSalesQQ)}">售后 QQ：${escapeHtml(config.afterSalesQQ)}（点击复制）</button>
         </div>
-
-        <div class="hero-highlights">
-          <span>售后 QQ 人工发货</span>
-          <span class="dot-sep"></span>
-          <span>独立单号实时追踪</span>
-          <span class="dot-sep"></span>
-          <span>售后客服 QQ：${escapeHtml(config.afterSalesQQ)}</span>
-        </div>
       </div>
     </div>
   </section>

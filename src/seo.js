@@ -73,7 +73,7 @@ export function buildStoreJsonLd(products) {
         name: '下单后如何联系售后？',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: '订单创建后会弹出售后 QQ，可从订单页再次查看。请在本站付款，售后核实到账后人工发货。',
+          text: '订单创建后可在订单页查看售后 QQ。请在本站付款，售后核实到账后人工发货。',
         },
       },
       {
