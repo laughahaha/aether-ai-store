@@ -34,6 +34,13 @@
   const support = document.getElementById('supportDialog');
   let submitting = false;
 
+  function showOriginalNotes(slug) {
+    document.querySelectorAll('[data-original-sku]').forEach(panel => {
+      panel.hidden = panel.dataset.originalSku !== slug;
+      if (panel.hidden) panel.open = false;
+    });
+  }
+
   function openSupport(created = false) {
     if (!support || support.open) return;
     document.getElementById('supportTitle').textContent = created ? '订单已创建' : '联系售后';
@@ -779,10 +786,7 @@
       }
       if (wsEls.title) wsEls.title.textContent = p.title;
       if (wsEls.summary) wsEls.summary.textContent = p.summary;
-      document.querySelectorAll('[data-original-sku]').forEach(panel => {
-        panel.hidden = panel.dataset.originalSku !== p.slug;
-        if (panel.hidden) panel.open = false;
-      });
+      showOriginalNotes(p.slug);
       if (wsEls.featurePills) {
         wsEls.featurePills.innerHTML = (p.features || [])
           .map((f) => `<span class="ws-feature-chip">${p.id<0 ? '' : '✓ '}${escapeHtml(f)}</span>`)
@@ -1268,6 +1272,7 @@
       if (!productModal) return;
       if (productModalAlert) productModalAlert.hidden = true;
       const demand = product?.source==='xihu';
+      showOriginalNotes(product?.slug);
       pmFields.category.innerHTML=localOptions;
       pmFields.category.disabled=demand;
       if (demand) pmFields.category.replaceChildren(new Option(product.category_name+'系列',product.category_slug));

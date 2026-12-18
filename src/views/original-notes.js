@@ -1,56 +1,38 @@
-// Reviewed fields for the read-only source panel. Never merged into store products.
-export const originalNotes = {
-  "xh-sub3": {
-    "id": -1,
-    "series": "gemini",
-    "title": "Pro 小米渠道",
-    "spec": "直充3月",
-    "detailMarkdown": "### 服务内容\n- 开通 Google AI Pro 订阅，3 个月\n- 仅保证本次订阅开通成功\n\n### 交付\n- 下单后提交账号，排队处理\n- 请按提示提前准备好提交充值所需要的账号，避免充值失败浪费时间\n- 通常 15~30 分钟完成；高峰期排队处理，可能超过 12 小时，急单慎拍\n\n### 不保证范围\n- Antigravity 与 Gemini 模型的使用权限以账号自身状态、网络环境和账号地区为准，不在保证范围内\n- 后续 Google 官方政策变动不在保证范围内\n- 因个人网络环境或违反官方政策导致订阅失效、Antigravity 封禁的，不在质保范围内\n\n### 退款\n- 若账号充值不成功，可自行更换符合条件的账号重试，不提供任何退款\n- 订阅成功即服务完成",
-    "preOrderNotice": "订阅成功即服务完成。本服务只保证订阅开通成功，对于后续谷歌官方变动和调整不做任何保证与担保。\n若账号充值不成功，可自行更换符合条件的账号重试，不提供任何退款。\n不保证所有账号拥有 Antigravity 权限，请检查网络环境和账号地区。\n由于个人网络环境或其他违反官方政策的行为，造成订阅失效、Antigravity 封禁的，不在质保范围内。\n通常 15~30 分钟完成；高峰期排队处理，可能超过 12 小时，急单慎拍。"
-  },
-  "xh-sku-b99a21fd": {
-    "id": -19,
-    "series": "gpt",
-    "title": "GPT 官方直充",
-    "spec": "Plus月卡",
-    "description": "为 ChatGPT 账号开通 ChatGPT Plus 月度套餐，通过 Session 方式直充。质保订阅，不质保封号。"
-  },
-  "xh-sku-9cc07df6": {
-    "id": -20,
-    "series": "gpt",
-    "title": "GPT 官方直充",
-    "spec": "Pro 5x月卡",
-    "description": "为 ChatGPT 账号开通 ChatGPT Pro 5x 月度套餐，通过 Session 方式直充。质保订阅，不质保封号。"
-  },
-  "xh-sku-91b292ba": {
-    "id": -22,
-    "series": "gpt",
-    "title": "GPT 官方直充",
-    "spec": "Pro 20x月卡",
-    "description": "为 ChatGPT 账号开通 ChatGPT Pro 20x 月度套餐，通过 Session 方式直充。质保订阅，不质保封号。"
-  },
-  "xh-sku-c62c6e1b": {
-    "id": -24,
-    "series": "gpt",
-    "title": "ChatGPT Team 1X车位",
-    "spec": "Team 标准席位",
-    "detailMarkdown": "### 服务内容\n- Team 标准席位成品号，使用体验与官方 Plus 套餐一致\n- 使用时间 25–30 天\n- 全程独享账号额度，非共享账号、非拼车号，无拼车掉线与使用冲突\n- 可续费长期使用，续费可换空间\n\n### 交付与使用\n- 购买后请第一时间登录，妥善保管账号密码，并修改相关安全信息\n- 账号登录或额度异常请及时联系客服处理\n\n### 质保\n- 质保 25 天订阅\n- 工作空间失效或掉空间可换空间\n\n### 不保证范围\n- 不质保封号\n- 不保证限速、降智与模型负载情况",
-    "extraNote": "质保 25 天订阅，不质保封号。工作空间失效或掉空间可换空间。",
-    "preOrderNotice": "本商品为 ChatGPT Team 标准席位成品号，使用时间 25–30 天，质保 25 天订阅，不质保封号。工作空间失效或掉空间可换空间。\n非共享账号、非拼车号，全程独享账号额度。购买后请第一时间登录，妥善保管账号密码，并修改相关安全信息。\n不保证限速、降智与模型负载情况。账号登录或额度异常请及时联系客服处理。"
-  },
-  "xh-sku-e25196a9": {
-    "id": -23,
-    "series": "gpt",
-    "title": "ChatGPT Plus 成品号",
-    "spec": "未接码成品号",
-    "description": "未接码、手工制作的 ChatGPT Plus 成品账号，一号一绑。账号剩余时长 27-30 天，质保 15 天。未接码账号额度不定，下单前请确认能够接受。",
-    "highlights": [
-      "未接码手搓 Plus",
-      "一号一绑",
-      "质保 15 天"
-    ],
-    "detailMarkdown": "### 服务内容\n- 未接码、手工制作的 ChatGPT Plus 成品账号，一号一绑\n- 账号剩余时长 27-30 天\n- 网页生图为满血额度；账号保证满额度交付，但不保证具体使用量，额度不够用、额度少等问题不处理\n- 未接码账号额度不定，稳定性存在个体差异，有使用一天的，也有满月的；接码并使用额度后再申请售后的，不予受理\n- 全部账号入库前均通过三次登录检验，请勿以 2FA 错误为由要求售后\n\n### 交付\n- 发货格式为以下三种之一：邮箱----密码----clientId----刷新令牌；邮箱----接码 URL；账号----密码----2FA\n- 收到账号后请在 0.5 小时内首次登录并确认订阅状态，超时无售后\n- 登录后请将其他设备移出账号\n- 联系方式尽量不要填写 QQ 等可直接识别的信息\n\n### 使用限制\n- 不要修改邮箱、密码、2FA。上述信息上架前已修改完成，擅自修改导致触发原邮箱验证或风控的，不在质保范围内\n- 账号注册采用一次性 Gmail OTP 完成，一次性邮箱已无法使用，不能辅助后续修改操作\n- 使用前请勿反代，反代风险高，后果自知\n- 不可囤货，购买后请尽快使用\n\n### 质保\n- 质保周期 15 天。超过质保时间的找回、掉订阅不售后\n- 质保期内掉线、封号：前 7 天（含第 7 天）免费补号 1 次；第 8-15 天，补差价更换新号，或按剩余质保价值退款，两种方式不可自选\n- 退款计算公式：剩余价值 = 商品价格 × 剩余质保天数 ÷ 15\n\n### 不保证范围\n- 虚拟数字商品一经发货不支持退款，售出后不支持无理由退货\n- 不会使用、不熟悉操作，不属于售后范围，不接受以不会使用为理由的售后\n- 非账号本身问题不支持退款；官方降智、Capacity 算力不足不在售后范围\n- 额度问题不售后：未接码账号额度不定，不处理额度不够用、额度少等申请\n- 0.5 小时内未首登确认订阅的，超时无售后",
-    "extraNote": "质保 15 天，0.5 小时内首登确认订阅，超时无售后。额度问题不售后。",
-    "preOrderNotice": "本商品为未接码、手工制作的 ChatGPT Plus 成品账号，一号一绑，剩余时长 27-30 天，质保 15 天。未接码账号额度不定，额度问题不售后，下单前请确认能够接受。\n收到账号后请在 0.5 小时内首次登录并确认订阅，超时无售后；登录后请移出其他设备。不要修改邮箱、密码、2FA，擅自修改触发原邮箱验证或风控的不在质保范围内。账号注册邮箱为一次性 Gmail OTP，已无法使用。不可囤货，请尽快使用；使用前请勿反代。\n质保期内掉线、封号：前 7 天免费补号 1 次；第 8-15 天补差价换新或按剩余质保价值退款（剩余价值 = 商品价格 × 剩余质保天数 ÷ 15），不可自选。虚拟商品发货后不支持退款和无理由退货，不会使用不属于售后范围。\n联系方式尽量不要填写 QQ 等可直接识别的信息。"
+import { escapeHtml } from '../utils.js';
+
+// Do not interpret HTML, Markdown or URLs. Keep the exact reviewed line breaks.
+export function renderOriginalNotes(product, selected = false) {
+  const note = product.original;
+  if (!note) return '';
+  function section(field, title) {
+    const value = note[field];
+    if (!value?.length) return '';
+    const excerpt = note.excerpts?.includes(field) ||
+      (field==='seriesDetail' && ['gemini','gpt'].includes(product.category_slug));
+    const body = Array.isArray(value)
+      ? `<ul>${value.map(item=>`<li>${escapeHtml(item)}</li>`).join('')}</ul>`
+      : `<p>${escapeHtml(value)}</p>`;
+    return `<section data-original-field="${field}"><h3>${title}${excerpt ? '（节选）' : ''}</h3>${body}</section>`;
   }
-};
+  return `
+    <details class="original-notes" data-original-sku="${escapeHtml(product.slug)}"${selected ? '' : ' hidden'}>
+      <summary>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <path stroke-linejoin="round" d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/>
+        </svg>
+        <strong>原站商品说明</strong><span>仅供参考</span>
+        <svg class="original-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/>
+        </svg>
+      </summary>
+      <div class="original-content">
+        <div class="original-scope">以下为西湖原文，交付和售后条款仅适用于原站。本站由售后人工发货，核对订单只需订单号。请勿提交密码、密钥或会话凭据。</div>
+        ${section('description', '商品简介')}
+        ${section('highlights', '商品亮点')}
+        ${section('detailMarkdown', '商品详情')}
+        ${section('extraNote', '补充说明')}
+        ${section('preOrderNotice', '购买须知')}
+        ${section('seriesDetail', '系列说明')}
+      </div>
+    </details>`;
+}

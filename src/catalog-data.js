@@ -1,6 +1,8 @@
+import { sourceCopy } from './catalog-copy.js';
+
 // Public catalogue, 2026-12-18 CST. Group and item IDs are source IDs only.
 // Unit amounts are per-option priceCents. Never import a reference price or stock.
-export const edition = '20261218-1515';
+export const edition = '20261218-1755';
 
 const ultra = (id, code, spec, fen, scope) => ({
   id, code, title:'Google AI Ultra 5x 代充', spec, fen,
@@ -34,22 +36,23 @@ export const groups = [
         '模型及 Antigravity 权限还受地区、账号、网络及平台政策影响，开通订阅不保证这些功能持续可用。'],
       note:'请先确认订阅、地区和家庭组状态。高峰期可能需等待超过 12 小时，不适合急用。如需授权或兑换，请本人在官方页面完成。',
     },
-    { id:21, code:'sku-8fd42348', title:'Pro 小米渠道', spec:'3月成品-支持反重力', fen:11770,
-      summary:'三个月 Gemini Pro 成品账号，仅适用于 Antigravity（反重力）。',
-      details:['可用模型包括 Gemini 4 Argon、Claude 和 Carbon。Claude 与 Gemini 4 分别计算额度，具体模型随平台更新。',
-        '其他客户端、代理转发或非官方调用可能导致封禁。需满足美区使用环境要求。',
-        '账号仅经过一次验证，首次使用仍可能要求本人完成自拍验证。'],
-      note:'请先确认使用地区与客户端。请在下单后 3 小时内核对首次登录，避免立即变更安全设置。能否持续访问受平台风控影响。',
+    { id:21, code:'sku-8fd42348', title:'Pro 小米渠道', spec:'3月成品·二验', fen:11770,
+      summary:sourceCopy['sku-8fd42348'].description,
+      details:[],note:sourceCopy['sku-8fd42348'].preOrderNotice,
+    },
+    { id:29, code:'sku-a5fb65b5', title:'Pro 小米渠道', spec:'3月成品·一验', fen:10000,
+      summary:sourceCopy['sku-a5fb65b5'].description,
+      details:[],note:sourceCopy['sku-a5fb65b5'].preOrderNotice,
     },
   ]},
   { id:8, slug:'gemini-ultra', name:'Gemini Ultra', accent:'#a78bfa', items:[
-    ultra(27,'sku-e0ce651c','质保订阅30天',65400,'此档按 30 天的订阅状态区分。'),
-    ultra(28,'sku-b58eb7d7','只质保到账',57700,'此档只核对开通到账，不包括后续订阅状态。'),
+    ultra(27,'sku-e0ce651c','质保订阅30天',66800,'此档按 30 天的订阅状态区分。'),
+    ultra(28,'sku-b58eb7d7','只质保到账',52300,'此档只核对开通到账，不包括后续订阅状态。'),
   ]},
   { id:2, slug:'gpt', name:'GPT', accent:'#34d399', items:[
     gpt(19,'sku-b99a21fd','Plus',11800),
     gpt(20,'sku-9cc07df6','Pro 5x',62700),
-    gpt(22,'sku-91b292ba','Pro 20x',102400),
+    gpt(22,'sku-91b292ba','Pro 20x',104400),
     { id:24, code:'sku-c62c6e1b', title:'ChatGPT Team 1X车位', spec:'Team 标准席位', fen:5200,
       summary:'ChatGPT Team 标准席位成品号，单人独享账号额度，使用期 25–30 天。',
       details:['单人使用团队工作空间，非共享账号。个人 Plus 订阅不包含在内。',

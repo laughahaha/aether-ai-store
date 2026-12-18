@@ -18,13 +18,13 @@ test('release catalogue works without old products, manual edits precede any ord
   t.after(()=>db.close());
   await prepareStore(db);
   const rows=()=>listProducts(db,{includeInactive:true});
-  assert.equal(adminView(await rows()).products.length,18);
+  assert.equal(adminView(await rows()).products.length,19);
   await db.run('DELETE FROM products');
   const initial=catalogFor(await rows());
-  assert.equal(initial.adminProducts.length,16);
+  assert.equal(initial.adminProducts.length,17);
   assert.ok(initial.all.every(p=>p.available && !('stock' in p)));
   const versions=initial.adminProducts.map(p=>p.editVersion);
-  assert.equal(new Set(versions).size,16);
+  assert.equal(new Set(versions).size,17);
   const first=initial.records.get(-21).admin;
   const patch={editVersion:first.editVersion,price_cny:125};
   await assert.rejects(db.transaction(tx=>saveProduct(tx,-1,patch)),{status:409});
@@ -40,8 +40,8 @@ test('release catalogue works without old products, manual edits precede any ord
     assert.equal(order.price_cny,admin.price_cny);
     if (p.id===first.id) assert.equal(order.price_cny,125);
   }
-  assert.equal((await rows()).length,16);
-  assert.equal(adminView(await rows()).stats.availableProducts,16);
+  assert.equal((await rows()).length,17);
+  assert.equal(adminView(await rows()).stats.availableProducts,17);
   await db.run("UPDATE products SET price_cny=1 WHERE slug LIKE 'xh-demand-1-21-%'");
   const conflict=catalogFor(await rows()).records.get(-21);
   assert.ok(!conflict.product.available && !conflict.admin.editable && !conflict.product.quote);
@@ -57,5 +57,38 @@ test('inactive legacy rows and price conflicts remain protected',()=>{
     assert.ok(!blocked.records.get(-5).product.available);
     assert.ok(!blocked.records.get(-5).admin.editable);
     assert.ok(!blocked.records.has(12));
+  }
+});
+
+test('verified old prices reprice in place, but a reused code never inherits the old physical identity',async t=>{
+  const db=createDbAdapter({dbPath:':memory:'});
+  t.after(()=>db.close());
+  await prepareStore(db);
+  const blank=catalogFor([]);
+  for(const id of [-21,-27]) {
+    const {product}=blank.records.get(id);
+    await db.transaction(tx=>blank.resolve(tx,id,product.quote));
+  }
+  const rows=await listProducts(db,{includeInactive:true});
+  for(const [id,oldPrice] of [[-21,120],[-27,655]]) {
+    const {key,product}=blank.records.get(id);
+    const old=rows.find(p=>p.slug===key.slug);
+    old.slug=old.slug.replace(/-v2$/,'');
+    old.price_cny=oldPrice;
+    if(id===-21) {
+      old.short_spec_label='3月成品-支持反重力';
+      old.summary='三个月 Gemini Pro 成品账号，仅适用于 Antigravity（反重力）。';
+    }
+    const audit=JSON.parse(old.seo_keywords);
+    audit.version='20261218-1515-8a14a6682444b95a9a5122b3';
+    Object.assign(audit.key,{slug:old.slug,price_cny:oldPrice,short_spec_label:old.short_spec_label});
+    old.seo_keywords=JSON.stringify(audit);
+    const current=catalogFor([old]).records.get(id);
+    assert.deepEqual(current.product,product);
+    assert.equal(current.row?.id,id===-21 ? undefined : old.id);
+    for(const changed of [{locked:1},{summary:'人工修改'},{is_active:0},{price_cny:1}]) {
+      const record=catalogFor([{...old,...changed}]).records.get(id);
+      assert.ok(!record.product.available && !record.product.quote && !record.product.original);
+    }
   }
 });

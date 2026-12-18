@@ -2319,11 +2319,9 @@ textarea {
 .original-content section { margin-top: 18px; }
 .original-content section + section { border-top: 1px solid var(--border); padding-top: 16px; }
 .original-content h3 { margin: 0 0 6px; color: var(--text); font-size: 15px; }
-.original-content h4 { font-size: inherit; color: #dde6f5; }
 .original-content ul { margin: 0; padding-left: 1.35em; list-style: disc; }
 .original-content li::marker { color: #7dc1d5; }
-.original-content :is(h4, p, li) { margin: 0; white-space: break-spaces; }
-.original-content .original-block + .original-block { margin-top: 14px; }
+.original-content :is(p, li) { margin: 0; white-space: break-spaces; }
 
 /* Sticky Purchase & Spec Switcher */
 .workspace-sidebar {
