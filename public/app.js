@@ -781,7 +781,7 @@
       if (wsEls.summary) wsEls.summary.textContent = p.summary;
       if (wsEls.featurePills) {
         wsEls.featurePills.innerHTML = (p.features || [])
-          .map((f) => `<span class="ws-feature-chip">✓ ${escapeHtml(f)}</span>`)
+          .map((f) => `<span class="ws-feature-chip">${p.id<0 ? '' : '✓ '}${escapeHtml(f)}</span>`)
           .join('');
       }
       if (wsEls.metaDelivery) wsEls.metaDelivery.textContent = '售后人工发货';
@@ -799,7 +799,7 @@
         wsEls.editorialBody.innerHTML = sections
           .map(
             (sec) => `
-          <div class="editorial-section">
+          <div class="editorial-section${sec.sourceList ? ' source-list' : ''}">
             <h3>${escapeHtml(sec.title)}</h3>
             <ul>${(sec.items || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
           </div>`
@@ -1255,6 +1255,7 @@
       summary: document.getElementById('pmSummary'),
       features: document.getElementById('pmFeatures'),
       detail: document.getElementById('pmDetail'),
+      extraNote: document.getElementById('pmExtraNote'),
       note: document.getElementById('pmNote'),
     };
 
@@ -1269,6 +1270,8 @@
       pmFields.stock.disabled=demand;
       pmFields.stock.closest('.form-field').hidden=demand;
       pmFields.note.value=product?.purchase_note || '';
+      pmFields.extraNote.value=product?.extraNote ?? '';
+      pmFields.extraNote.closest('.form-field').hidden=!pmFields.extraNote.value;
       document.getElementById('pmHint').hidden=!demand;
       if (product) {
         if (productModalTitle) productModalTitle.textContent = `编辑商品：${product.title}`;

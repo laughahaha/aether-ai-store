@@ -362,8 +362,12 @@ export function renderAdminPage({
             <textarea id="pmFeatures" rows="2" placeholder="独享账号&#10;质保 30 天"></textarea>
           </div>
           <div class="form-field">
-            <label for="pmDetail">商品详情与说明（每行一条）</label>
+            <label for="pmDetail">商品详情与说明</label>
             <textarea id="pmDetail" rows="4" placeholder="填写发货格式、登录要求、质保范围等详细说明..."></textarea>
+          </div>
+          <div class="form-field" hidden>
+            <label for="pmExtraNote">补充说明（来源原文）</label>
+            <textarea id="pmExtraNote" rows="3" readonly></textarea>
           </div>
           <div class="form-field">
             <label for="pmNote">购买须知</label>

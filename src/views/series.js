@@ -28,7 +28,7 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
 
       <div class="workspace-grid">
         <!-- Left Column: Dynamic Product Detail & Xihu-style Editorial Intro -->
-        <div class="workspace-main">
+        <div class="workspace-main${current.id < 0 ? ' source-copy' : ''}">
           <div class="detail-hero-card glass-card">
             <div class="detail-status-pills">
               <span class="delivery-tag tag-direct" id="wsDeliveryPill">
@@ -48,9 +48,8 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
 
             <p class="ws-product-summary" id="wsProductSummary">${escapeHtml(current.summary)}</p>
 
-            <div class="ws-feature-pills" id="wsFeaturePills">
-              ${(current.features || []).map((f) => `<span class="ws-feature-chip">✓ ${escapeHtml(f)}</span>`).join('')}
-            </div>
+            <div class="ws-feature-pills" id="wsFeaturePills">${(current.features || []).map((f) =>
+              `<span class="ws-feature-chip">${current.id<0 ? '' : '✓ '}${escapeHtml(f)}</span>`).join('')}</div>
 
             <div class="ws-meta-grid">
               <div class="ws-meta-item">
@@ -196,7 +195,7 @@ export function renderDetailSectionsHtml(product) {
   return sections
     .map(
       (sec) => `
-    <div class="editorial-section">
+    <div class="editorial-section${sec.sourceList ? ' source-list' : ''}">
       <h3>${escapeHtml(sec.title)}</h3>
       <ul>
         ${(sec.items || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}

@@ -2169,6 +2169,15 @@ textarea {
   line-height: 1.25;
 }
 
+.source-copy :is(.ws-product-summary, .ws-feature-chip, .editorial-section h3, .editorial-section li) {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
+
+.source-copy .ws-feature-pills:empty { display: none; }
+.source-copy .editorial-section:not(.source-list) li:only-child { padding-left: 0; }
+.source-copy .editorial-section:not(.source-list) li:only-child::before { content: none; }
+
 .ws-product-summary {
   margin: 0 0 16px;
   font-size: 15px;

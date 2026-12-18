@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { edition, groups } from './catalog-data.js';
+import { sourceCopy } from './catalog-copy.js';
 import { manualDelivery, manualEta, storefrontProduct } from './fulfillment.js';
 import { XIHU_SKU_TO_SLUG } from './xihu-sync.js';
 
@@ -15,7 +16,10 @@ const bindings = new Map([
 ]);
 
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0,24);
-export const revision = edition + '-' + digest([groups, [...bindings]]);
+// A copy release must not change physical identities, archived machine rows
+// or self-managed quotes. A stale admin edit still sees a new version.
+const storageRevision = edition + '-' + digest([groups, [...bindings]]);
+export const revision = storageRevision + '-' + digest(sourceCopy);
 export const categories = groups.map(({id,slug,name,accent}) => ({id,slug,name,accent}));
 export function roundFen(fen) {
   if (!Number.isSafeInteger(fen) || fen < 1 || !Number.isSafeInteger(fen + 499)) {
@@ -38,6 +42,12 @@ unique(groups.map(g => g.slug));
 unique(entries.map(e => e.item.id));
 unique(entries.map(e => e.item.code));
 unique(entries.map(e => e.localSlug));
+for (const [code,copy] of Object.entries(sourceCopy)) {
+  const entry = entries.find(e => e.item.code === code);
+  if (!entry || entry.group.id !== copy.groupId || entry.item.id !== copy.id) {
+    throw new Error('Source copy identity mismatch');
+  }
+}
 
 // Each release SKU owns its order identity. Prior rows remain read-only.
 function identity({group,item,price}) {
@@ -76,7 +86,7 @@ function demandFields(entry,row) {
       return audit.fields;
     }
     if (audit.version === previousRevision) key.price_cny = previousPrices.get(entry.item.code) ?? entry.price;
-    else if (audit.version !== revision) return null;
+    else if (audit.version !== storageRevision) return null;
     if (audit.mode !== 'on-demand' || audit.before !== null ||
         JSON.stringify(audit.key) !== JSON.stringify(key) ||
         Object.keys(key).some(k=>row[k] !== key[k]) || row.summary !== entry.item.summary ||
@@ -103,26 +113,50 @@ function legacyConflict(entry,previous,native) {
 }
 
 function marker(entry) {
-  return JSON.stringify({mode:'on-demand',version:revision,before:null,key:identity(entry)});
+  return JSON.stringify({mode:'on-demand',version:storageRevision,before:null,key:identity(entry)});
+}
+
+export function editableSections(product) {
+  const sections = product.detail_sections.slice(0,product.purchase_note ? -2 : -1);
+  return product.id < 0 ? sections.filter(s=>!s.sourceExtra) : sections;
+}
+
+// Only the reviewed heading + bullet syntax gets structural rendering.
+// All other text remains one escaped, whitespace-preserving block.
+function sourceSections(markdown) {
+  const blocks = markdown.split('\n\n').map(block=>block.split('\n'));
+  if (blocks.every(([heading,...lines])=>heading.startsWith('### ') &&
+      lines.length && lines.every(line=>line.startsWith('- ')))) {
+    return blocks.map(([heading,...lines])=>({
+      title:heading.slice(4),items:lines.map(line=>line.slice(2)),sourceList:true,
+    }));
+  }
+  return [{title:'商品说明与限制',items:[markdown]}];
 }
 
 function project(entry,row,fields,unavailable) {
   const {group,item,slug,price} = entry;
+  const copy = unavailable ? {} : sourceCopy[item.code] ?? {};
   const status = unavailable ? '该规格暂不接受订单。'
     : '下单后在本站付款，售后核实到账后按需人工发货。联系售后 QQ 只需订单号，切勿发送登录资料或查单码。需要授权或兑换时请本人在官方页面完成。';
   const value = (field,fallback) => fields.includes(field) ? row[field] : fallback;
   const title = value('title',item.title);
   const spec = value('short_spec_label',item.spec);
-  const note = value('purchase_note',item.note);
+  const note = value('purchase_note',copy.preOrderNotice ?? item.note);
+  const markdown = fields.includes('detail_sections') ? undefined : copy.detailMarkdown;
   return {
     id:-item.id,slug,category_slug:group.slug,category_name:group.name,category_accent:group.accent,
     title,short_spec_label:spec,badge:value('badge',''),price_cny:value('price_cny',price),
     original_price_cny:value('original_price_cny',0),
     available:!unavailable,review_hold:false,unavailable,delivery_type:manualDelivery,eta_text:unavailable || manualEta,
-    summary:value('summary',item.summary),features:value('features',[spec]),purchase_note:note,
+    summary:value('summary',copy.description ?? item.summary),
+    features:value('features',copy.highlights ?? [spec]),purchase_note:note,
     seo_keywords:[group.name,title,spec].join(','),
+    ...(markdown !== undefined ? {detailMarkdown:markdown} : {}),
     detail_sections:[
-      ...value('detail_sections',[{title:'商品说明与限制',items:item.details}]),
+      ...(markdown !== undefined ? sourceSections(markdown)
+        : value('detail_sections',[{title:'商品说明与限制',items:item.details}])),
+      ...(copy.extraNote ? [{title:'补充说明',items:[copy.extraNote],sourceExtra:true}] : []),
       ...(note ? [{title:'购买须知',items:[note]}] : []),
       {title:'本站交付',items:[status]},
     ],
@@ -140,14 +174,14 @@ export function catalogFor(rows) {
   function bind(product,row,entry,conflict,fields,dependencies=[]) {
     const listed = [row,...dependencies].every(r=>!r || r.is_active===1);
     if (listed && product.available) {
-      product.quote = digest([revision,product,entry ? identity(entry).slug : row.id]);
+      product.quote = digest([storageRevision,product,entry ? identity(entry).slug : row.id]);
     }
     const admin = {
       ...product, source:entry ? 'xihu' : 'local', code:entry?.item.code || product.slug,
       is_active:listed ? 1 : 0,editable:!conflict,lockedFields:fields,
-      editVersion:digest([revision,product.id,product.slug,row,dependencies]),
-      detailText:product.detail_sections.slice(0,product.purchase_note ? -2 : -1)
-        .flatMap(s=>s.items).join('\n'),
+      editVersion:digest([entry ? revision : storageRevision,product.id,product.slug,row,dependencies]),
+      detailText:product.detailMarkdown ?? editableSections(product).flatMap(s=>s.items).join('\n'),
+      ...(entry ? {extraNote:product.detail_sections.find(s=>s.sourceExtra)?.items[0] ?? ''} : {}),
       ...(!entry ? {stock:row.stock} : {}),
     };
     records.set(product.id,{product,admin,row,entry,key:entry && identity(entry)});
@@ -186,7 +220,7 @@ export function catalogFor(rows) {
           delivery_type,eta_text,stock,summary,seo_keywords,badge)
          VALUES (?,?,?,?,?,?,?,0,?,?,?) ON CONFLICT(slug) DO NOTHING`,
         [key.slug,key.category_slug,key.title,key.short_spec_label,key.price_cny,
-          manualDelivery,manualEta,product.summary,marker(entry),'按需人工接单']);
+          manualDelivery,manualEta,entry.item.summary,marker(entry),'按需人工接单']);
       if (result.changes !== 1) return null;
       localId = Number(result.lastInsertRowid);
     }

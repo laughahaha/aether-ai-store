@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { catalogFor, fingerprint, revision, categories, reservedSlug } from './catalog.js';
+import { catalogFor, fingerprint, revision, categories, reservedSlug, editableSections } from './catalog.js';
 import { manualEta, manualDelivery, validStock, needsReview } from './fulfillment.js';
 import { listProducts } from './db.js';
 
@@ -21,12 +21,14 @@ export function adminView(rows) {
 }
 
 const lines = s => s.split(/\r?\n/).map(t=>t.trim()).filter(Boolean);
-function cleanText(value,max=4000) {
+function cleanText(value,max=4000,verbatim=false) {
   if (typeof value !== 'string' || value.length>max ||
       /https?:|www\.|[<>]|自动.{0,4}(?:发|交付)|秒发|秒到|密码|密钥|验证码|令牌|cookie|session|access[ _-]*token|库存|售罄/iu.test(value.normalize('NFKC'))) {
     fail('请核对字段长度，仅填写本站人工交付说明，勿包含链接或登录资料。');
   }
-  return value.trim();
+  // HTML parsing and textarea.value would silently replace CR or NUL.
+  if (verbatim && /[\r\0]/u.test(value)) fail('文本无法原样回显，请核对换行及控制字符。');
+  return verbatim ? value : value.trim();
 }
 function amount(value,allowZero) {
   if (!Number.isFinite(value) || value < (allowZero ? 0 : 0.01) ||
@@ -40,6 +42,10 @@ function changesFor(body,current,source) {
   const patch = {};
   for (const [field,input] of Object.entries(body)) {
     if (field==='editVersion') continue;
+    // A full form echo of previously reviewed text is not a manual edit.
+    if (source && (['summary','purchase_note','detailText'].includes(field) && input===current[field] ||
+        field==='featuresText' && input===current.features.join('\n') ||
+        field==='features' && JSON.stringify(input)===JSON.stringify(current.features))) continue;
     if (field==='expectedStock' && !source) {
       if (input!==current.stock) stale();
       continue;
@@ -53,23 +59,30 @@ function changesFor(body,current,source) {
     } else if (field==='is_active' && [0,1].includes(input)) {
       patch.is_active=input;
     } else if (['title','short_spec_label','badge','purchase_note','summary'].includes(field)) {
-      const text = cleanText(input,['title','short_spec_label','badge'].includes(field) ? 120 : 4000);
-      if (!text && ['title','summary','short_spec_label'].includes(field)) fail('名称、规格和简介不能为空。');
+      const text = cleanText(input,['title','short_spec_label','badge'].includes(field) ? 120 : 4000,
+        source && (field==='summary' || field==='purchase_note'));
+      if (!text.trim() && ['title','summary','short_spec_label'].includes(field)) fail('名称、规格和简介不能为空。');
       patch[field]=text;
     } else if (field==='price_cny' || field==='original_price_cny') {
       patch[field]=amount(input,field==='original_price_cny');
     } else if (field==='featuresText' || field==='features' && Array.isArray(input)) {
-      patch.features=lines(cleanText(Array.isArray(input) ? input.join('\n') : input));
+      const text=cleanText(Array.isArray(input) ? input.join('\n') : input,4000,source);
+      if (source && Array.isArray(input) && input.some(x=>typeof x!=='string' || !x.trim() || x.includes('\n'))) {
+        fail('每个权益标签需独占一行。');
+      }
+      patch.features=source && text ? text.split('\n') : lines(text);
+      if (source && patch.features.some(x=>!x.trim())) fail('权益标签不可为空。');
     } else if (field==='detailText') {
-      const items=lines(cleanText(input,12000));
+      const text=cleanText(input,12000,source);
+      const items=source ? [text] : lines(text);
       if (items.join('\n')!==current.detailText) {
-        if (source && !items.length) fail('请保留商品说明。');
+        if (source && !text.trim()) fail('请保留商品说明。');
         patch.detail_sections=items.length ? [{title:'商品详情与说明',items}] : [];
       }
     } else if (field==='detail_sections' && Array.isArray(input)) {
       if (JSON.stringify(input)===JSON.stringify(current.detail_sections)) continue;
       if (!input.length || input.some(sec=>!sec || !Array.isArray(sec.items) || !sec.items.length)) fail('商品说明格式错误。');
-      patch.detail_sections=input.map(sec=>({title:cleanText(sec.title,120),items:sec.items.map(t=>cleanText(t))}));
+      patch.detail_sections=input.map(sec=>({title:cleanText(sec.title,120,source),items:sec.items.map(t=>cleanText(t,4000,source))}));
     } else fail('不支持修改该字段，请刷新商品页。');
   }
   return Object.fromEntries(Object.entries(patch).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(current[k])));
@@ -113,7 +126,7 @@ export async function saveProduct(tx,id,body,withdraw=false) {
   if (result.changes!==1) stale();
   const product = catalogFor(await listProducts(tx,{includeInactive:true})).records.get(id)?.admin;
   if (!product?.editable || Object.keys(patch).some(k=>{
-    const value = k==='detail_sections' ? product.detail_sections.slice(0,product.purchase_note ? -2 : -1) : product[k];
+    const value = k==='detail_sections' ? editableSections(product) : product[k];
     return JSON.stringify(value)!==JSON.stringify(patch[k]);
   })) stale();
   return {product,changed:true};
