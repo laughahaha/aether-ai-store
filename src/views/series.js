@@ -1,6 +1,48 @@
 import { escapeHtml, formatCny, safeJsonForScript } from '../utils.js';
 import { config } from '../config.js';
 import { getCategoryIconSvg } from './layout.js';
+import { originalNotes } from './original-notes.js';
+
+// Only the reviewed heading/list structure is formatted. No HTML or link parser.
+function renderOriginalDetail(text) {
+  return text.split('\n\n').map(block => {
+    const [title, ...lines] = block.split('\n');
+    if (!title.startsWith('### ') || !lines.length || !lines.every(line => line.startsWith('- '))) {
+      return `<p>${escapeHtml(block)}</p>`;
+    }
+    return `<div class="original-block"><h4>${escapeHtml(title.slice(4))}</h4><ul>${
+      lines.map(line => `<li>${escapeHtml(line.slice(2))}</li>`).join('')
+    }</ul></div>`;
+  }).join('');
+}
+
+function renderOriginalNotes(product, selected) {
+  const note = originalNotes[product.slug];
+  if (!note || !product.available || product.id !== note.id || product.category_slug !== note.series ||
+      product.title !== note.title || product.short_spec_label !== note.spec) return '';
+  const section = (field, title, render = text => `<p>${escapeHtml(text)}</p>`) => note[field]
+    ? `<section data-original-field="${field}"><h3>${title}</h3>${render(note[field])}</section>` : '';
+  return `
+    <details class="original-notes" data-original-sku="${escapeHtml(product.slug)}"${selected ? '' : ' hidden'}>
+      <summary>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <path stroke-linejoin="round" d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/>
+        </svg>
+        <strong>原站商品说明</strong><span>仅供参考</span>
+        <svg class="original-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/>
+        </svg>
+      </summary>
+      <div class="original-content">
+        <div class="original-scope">以下为西湖原文，交付和售后条款仅适用于原站。本站由售后人工发货，核对订单只需订单号。请勿提交密码、密钥或会话凭据。</div>
+        ${section('description', '商品简介')}
+        ${section('highlights', '商品亮点', items => `<ul>${items.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`)}
+        ${section('detailMarkdown', '商品详情', renderOriginalDetail)}
+        ${section('extraNote', '补充说明')}
+        ${section('preOrderNotice', '购买须知')}
+      </div>
+    </details>`;
+}
 
 export function renderSeriesPage({ category, seriesProducts, selectedProduct, allCategories }) {
   const current = selectedProduct || seriesProducts[0];
@@ -66,6 +108,8 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
               </div>
             </div>
           </div>
+
+          ${seriesProducts.map(p => renderOriginalNotes(p, p.id === current.id)).join('')}
 
           <div class="detail-editorial-card glass-card">
             <div class="editorial-head">

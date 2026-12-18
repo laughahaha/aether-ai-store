@@ -779,6 +779,10 @@
       }
       if (wsEls.title) wsEls.title.textContent = p.title;
       if (wsEls.summary) wsEls.summary.textContent = p.summary;
+      document.querySelectorAll('[data-original-sku]').forEach(panel => {
+        panel.hidden = panel.dataset.originalSku !== p.slug;
+        if (panel.hidden) panel.open = false;
+      });
       if (wsEls.featurePills) {
         wsEls.featurePills.innerHTML = (p.features || [])
           .map((f) => `<span class="ws-feature-chip">${p.id<0 ? '' : '✓ '}${escapeHtml(f)}</span>`)
