@@ -364,9 +364,9 @@ export function renderAdminPage({
             <label for="pmDetail">商品详情与说明</label>
             <textarea id="pmDetail" rows="4" placeholder="填写发货格式、登录要求、质保范围等详细说明..."></textarea>
           </div>
-          <div class="form-field" hidden>
+          <div class="form-field">
             <label for="pmExtraNote">重要提示</label>
-            <textarea id="pmExtraNote" rows="3" readonly></textarea>
+            <textarea id="pmExtraNote" rows="3" placeholder="选填，清空后商品页不显示此提示"></textarea>
           </div>
           <div class="form-field">
             <label for="pmNote">购买须知</label>

@@ -117,7 +117,7 @@ function marker(entry) {
 
 export function editableSections(product) {
   const sections = product.detail_sections.slice(0,product.purchase_note ? -2 : -1);
-  return product.id < 0 ? sections.filter(s=>!s.sourceExtra) : sections;
+  return sections.filter(s=>!s.sourceExtra);
 }
 
 // The reviewed source format consists of titled paragraphs and bullet lists.
@@ -148,6 +148,7 @@ function project(entry,row,fields,unavailable) {
   const spec = value('short_spec_label',item.spec);
   // Only fields explicitly saved against this edition override the snapshot.
   const note = value('purchase_note',copy.preOrderNotice);
+  const extraNote = value('extraNote',copy.extraNote);
   const markdown = fields.includes('detail_sections') ? undefined : copy.detailMarkdown;
   return {
     id:-item.id,slug,category_slug:group.slug,category_name:group.name,category_accent:group.accent,
@@ -159,7 +160,7 @@ function project(entry,row,fields,unavailable) {
     seo_keywords:[group.name,title,spec].join(','),
     ...(markdown !== undefined ? {detailMarkdown:markdown} : {}),
     detail_sections:[
-      ...(copy.extraNote ? [{title:'重要提示：',items:[copy.extraNote],sourceExtra:true}] : []),
+      ...(extraNote ? [{title:'重要提示：',items:[extraNote],sourceExtra:true}] : []),
       ...(markdown !== undefined ? sourceSections(markdown) : row.detail_sections),
       ...(note ? [{title:'购买须知',items:[note]}] : []),
       {title:'本站交付',items:[status]},
@@ -186,7 +187,7 @@ export function catalogFor(rows) {
       is_active:listed ? 1 : 0,editable:!conflict,lockedFields:fields,
       editVersion:digest([entry ? revision : storageRevision,product.id,product.slug,row,dependencies]),
       detailText:product.detailMarkdown ?? editableSections(product).flatMap(s=>s.items).join('\n'),
-      ...(entry ? {extraNote:product.detail_sections.find(s=>s.sourceExtra)?.items[0] ?? ''} : {}),
+      extraNote:product.detail_sections.find(s=>s.sourceExtra)?.items[0] ?? '',
       ...(!entry ? {stock:row.stock} : {}),
     };
     records.set(product.id,{product,admin,row,entry,key:entry && identity(entry)});

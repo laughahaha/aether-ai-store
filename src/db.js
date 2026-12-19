@@ -883,6 +883,15 @@ export async function getProductBySlug(db, slug) {
   return row ? hydrateProduct(row) : null;
 }
 
+// Keep the existing array format. The optional first section stores the tip
+// separately from editable details, including an explicit empty override.
+export function encodeDetails(sections, extraNote, merchantFields = []) {
+  if (extraNote === undefined && !merchantFields.length) return JSON.stringify(sections);
+  const tip = {title:'重要提示：', sourceExtra:true, items:extraNote ? [extraNote] : []};
+  if (merchantFields.length) tip.merchantFields = merchantFields;
+  return JSON.stringify([tip, ...sections]);
+}
+
 export function hydrateProduct(row) {
   let features = [];
   let detail_sections = [];
@@ -893,11 +902,17 @@ export function hydrateProduct(row) {
   }
   try {
     detail_sections = JSON.parse(row.detail_sections_json || '[]');
+    if (!Array.isArray(detail_sections)) detail_sections = [];
   } catch {
     detail_sections = [];
   }
+  const tip = detail_sections[0]?.sourceExtra === true ? detail_sections.shift() : null;
   return {
     ...row,
+    ...(tip ? {
+      extraNote:tip.items?.[0] ?? '',
+      merchantFields:Array.isArray(tip.merchantFields) ? tip.merchantFields : [],
+    } : {}),
     features,
     detail_sections,
   };

@@ -5,7 +5,7 @@ import { renderDetailSectionsHtml } from '../src/views/series.js';
 import { sourceCopy } from '../src/catalog-copy.js';
 import { createDbAdapter } from '../src/db-adapter.js';
 import { prepareStore, listProducts } from '../src/db.js';
-import { saveProduct } from '../src/catalog-admin.js';
+import { createProduct, saveProduct } from '../src/catalog-admin.js';
 
 test('whole text fields, explicit empties, held defaults and separate store fulfilment', () => {
   const view=catalogFor([]);
@@ -44,7 +44,7 @@ test('copy survives form echo, local lock, stale edit and unrelated change',asyn
   const before=await rows();
   for(const p of catalogFor(before).adminProducts.filter(p=>p.id<0)){
     assert.equal((await update(p,{summary:p.summary,featuresText:p.features.join('\n'),
-      detailText:p.detailText,purchase_note:p.purchase_note})).changed,false);
+      detailText:p.detailText,extraNote:p.extraNote,purchase_note:p.purchase_note})).changed,false);
   }
   assert.deepEqual(await rows(),before);
   const p=await admin(-5);
@@ -57,10 +57,10 @@ test('copy survives form echo, local lock, stale edit and unrelated change',asyn
   await assert.rejects(update(product,{original:{}}),{status:400});
   assert.deepEqual(product.lockedFields,['summary','features','detail_sections','purchase_note']);
   await assert.rejects(update(p,{summary:'stale'}),{status:409});
-  for(const detailText of ['<script>', 'https://example.invalid','交出密码','自动发货','  \n','a\rb','a\0b']){
+  for(const detailText of [null,'  \n','a\rb','a\0b','详'.repeat(100001)]){
     await assert.rejects(update(product,{detailText}),{status:400});
   }
-  await assert.rejects(update(product,{extraNote:'override'}),{status:400});
+  await assert.rejects(update(product,{extraNote:'提'.repeat(30001)}),{status:400});
   const {product:changed}=await update(product,{badge:'人工'});
   assert.equal(changed.detailText,edit.detailText);
   assert.equal(changed.extraNote,p.extraNote);
@@ -111,7 +111,83 @@ test('editing one field preserves other reviewed text, including unchanged safet
   assert.ok(renderDetailSectionsHtml(q).includes('<h2>交付方式</h2>'));
   assert.equal(q.purchase_note,p.purchase_note);
   assert.equal(q.summary,p.summary);
-  await assert.rejects(update(q,{detailText:revised+'\n提交密码'}),{status:400});
+  const detailText=revised+'\n切勿提交密码或验证码，查询库存请见 https://example.invalid。';
+  assert.equal((await update(q,{detailText})).product.detailText,detailText);
+});
+
+test('tips are independent of details, including explicit clears and subsequent edits',async t=>{
+  const db=createDbAdapter({dbPath:':memory:'});
+  t.after(()=>db.close());
+  await prepareStore(db);
+  const view=async()=>catalogFor(await listProducts(db,{includeInactive:true}));
+  const save=(p,patch)=>db.transaction(tx=>saveProduct(tx,p.id,{editVersion:p.editVersion,...patch}));
+  const local=await db.transaction(tx=>createProduct(tx,{
+    title:'自营商品',category_slug:'gemini',stock:2,price_cny:55,
+    extraNote:'自营提示',detailText:'原说明',purchase_note:'不要发送验证码。',
+  }));
+  assert.equal(local.product.extraNote,'自营提示');
+  assert.equal(local.product.purchase_note,'不要发送验证码。');
+  for (const id of [-5,-31,local.product.id]) {
+    const before=(await view()).records.get(id).admin;
+    assert.equal(!!before.extraNote,id!==-31);
+    const extraNote='重要：勿提供密码或验证码。\nhttps://example.invalid/?a=1&b=2 <img src=x>';
+    const {product:edited}=await save(before,{extraNote});
+    assert.equal(edited.extraNote,extraNote);
+    assert.equal(edited.detailText,before.detailText);
+    assert.equal(edited.detailMarkdown,before.detailMarkdown);
+    assert.equal(edited.purchase_note,before.purchase_note);
+    assert.notEqual(edited.quote,before.quote);
+    await assert.rejects(save(before,{extraNote:''}),{status:409});
+    const detailText='第一段\n\n自动发货、秒到、库存、售罄、会话、Cookie、Access Token。\n</script><script>坏</script>';
+    const purchase_note='勿发送密码。\nwww.example.invalid\n<i>说明</i>';
+    const {product:updated}=await save(edited,{detailText,purchase_note});
+    const {product}=(await view()).records.get(id);
+    assert.equal(product.detail_sections[0].items[0],extraNote);
+    assert.equal(updated.detailText,detailText);
+    assert.equal(updated.purchase_note,purchase_note);
+    assert.equal(updated.extraNote,extraNote);
+    assert.equal(product.available,true);
+    const html=renderDetailSectionsHtml(product);
+    assert.equal(html.split('重要提示：').length,2);
+    assert.doesNotMatch(html,/<(?:a|img|i|script)\b/);
+    assert.match(html,/&lt;script&gt;坏&lt;\/script&gt;/);
+    assert.match(html,/&lt;img src=x&gt;/);
+    assert.match(html,/&lt;i&gt;说明&lt;\/i&gt;/);
+    const {product:cleared}=await save(updated,{extraNote:''});
+    assert.equal(cleared.extraNote,'');
+    assert.equal(cleared.detailText,detailText);
+    await save(cleared,{detailText:'重新修改\r\n第二段',purchase_note:''});
+    const reread=(await view()).records.get(id);
+    assert.equal(reread.admin.detailText,'重新修改\n第二段');
+    assert.equal(reread.admin.extraNote,'');
+    assert.equal(reread.admin.purchase_note,'');
+    assert.doesNotMatch(renderDetailSectionsHtml(reread.product),/重要提示：|购买须知/);
+    assert.equal(reread.product.price_cny,before.price_cny);
+    assert.equal(reread.admin.stock,before.stock);
+  }
+});
+
+test('long merchant copy keeps paragraph breaks without exposing unrelated legacy text', async t=>{
+  const db=createDbAdapter({dbPath:':memory:'});
+  t.after(()=>db.close());
+  await prepareStore(db);
+  const view=async()=>catalogFor(await listProducts(db,{includeInactive:true}));
+  const save=(p,patch)=>db.transaction(tx=>saveProduct(tx,p.id,{editVersion:p.editVersion,...patch}));
+  const local=(await view()).other[0];
+  await db.run('UPDATE products SET purchase_note=? WHERE id=?',['旧版未审核 https://example.invalid',local.id]);
+  const original=(await view()).records.get(local.id).admin;
+  assert.equal(original.purchase_note,'');
+  const text='请勿发送验证码或会话，查询库存请见 https://example.invalid\n\n'.repeat(180);
+  const {product}=await save(original,{extraNote:text});
+  assert.equal(product.purchase_note,'');
+  assert.equal(product.detailText,original.detailText);
+  const {product:updated}=await save(product,{summary:text,featuresText:'安全说明\n勿提供密码',purchase_note:text});
+  assert.equal(updated.extraNote,text);
+  assert.equal(updated.purchase_note,text);
+  assert.equal(updated.summary,text);
+  assert.deepEqual(updated.features,['安全说明','勿提供密码']);
+  assert.equal(updated.available,original.available);
+  assert.equal((await view()).records.get(local.id).row.merchantFields.includes('detail_sections'),false);
 });
 
 test('escaped detail and notice, default notices, and withdrawn editor fields',()=>{

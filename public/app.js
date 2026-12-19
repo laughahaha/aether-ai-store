@@ -1294,7 +1294,6 @@
       pmFields.stock.closest('.form-field').hidden=demand;
       pmFields.note.value=product?.purchase_note || '';
       pmFields.extraNote.value=product?.extraNote ?? '';
-      pmFields.extraNote.closest('.form-field').hidden=!pmFields.extraNote.value;
       document.getElementById('pmHint').hidden=!demand;
       if (product) {
         if (productModalTitle) productModalTitle.textContent = `编辑商品：${product.title}`;
@@ -1360,6 +1359,7 @@
         price_cny: Number(pmFields.price.value),
         original_price_cny: Number(pmFields.origPrice.value || 0),
         stock: pmFields.stock.value === '' ? null : Number(pmFields.stock.value),
+        extraNote: pmFields.extraNote.value,
         purchase_note: pmFields.note.value,
         summary: pmFields.summary.value,
         featuresText: pmFields.features.value,

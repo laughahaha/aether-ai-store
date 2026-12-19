@@ -674,7 +674,7 @@ export async function handleApiRoute(req, res, url, db) {
       }
       const creating = method==='POST' && !adminProductMatch[1];
       if (creating || (adminProductMatch[1] && ['PATCH','DELETE'].includes(method))) {
-        const body = await readJsonBody(req);
+        const body = await readJsonBody(req, 1024 * 1024);
         const result = await db.transaction(tx=>creating ? createProduct(tx,body) : saveProduct(tx,id,body,method==='DELETE'));
         return sendJson(res,creating ? 201 : 200,{ok:true,...result});
       }

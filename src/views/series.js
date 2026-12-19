@@ -208,7 +208,7 @@ export function renderDetailSectionsHtml(product) {
   }
   return sections
     .map(
-      (sec) => `
+      (sec) => sec.sourceExtra ? renderSourceSection(sec) : `
     <div class="editorial-section${sec.sourceList ? ' source-list' : ''}">
       <h3>${escapeHtml(sec.title)}</h3>
       <ul>

@@ -2169,7 +2169,7 @@ textarea {
   line-height: 1.25;
 }
 
-.source-copy :is(.ws-product-summary, .ws-feature-chip, .editorial-section h3, .editorial-section li) {
+.workspace-main :is(.ws-product-summary, .ws-feature-chip, .editorial-section h3, .editorial-section li) {
   white-space: break-spaces;
   overflow-wrap: anywhere;
 }
