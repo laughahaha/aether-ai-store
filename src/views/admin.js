@@ -299,11 +299,10 @@ export function renderAdminPage({
     </div>
 
     <!-- Admin Add / Edit Product Modal -->
-    <div class="modal-backdrop" id="productModal" hidden>
-      <div class="modal-card glass-card product-modal" role="dialog" aria-modal="true">
+    <dialog class="modal-card glass-card product-modal" id="productModal" aria-labelledby="productModalTitle">
         <div class="modal-header">
           <h3 id="productModalTitle">新增商品</h3>
-          <button type="button" class="icon-close" id="closeProductModalBtn">✕</button>
+          <button type="button" class="icon-close" id="closeProductModalBtn" aria-label="关闭商品编辑">✕</button>
         </div>
         <form id="productForm" class="stack-form">
           <input type="hidden" id="pmProductId" value="" />
@@ -374,11 +373,10 @@ export function renderAdminPage({
             <textarea id="pmNote" rows="3"></textarea>
           </div>
           <div class="cell-sub" id="pmHint">仅保存修改的字段。西湖规格的人工修改将保留，系列和交付方式固定。</div>
-          <div class="form-alert" id="productModalAlert" hidden></div>
-          <button type="submit" class="btn-primary btn-block" id="productSubmitBtn">保存商品</button>
+          <div class="form-alert" id="productModalAlert" role="alert" hidden></div>
+          <button type="button" class="btn-primary btn-block" id="productSubmitBtn">保存商品</button>
         </form>
-      </div>
-    </div>
+    </dialog>
   </section>
   <script>window.__ADMIN_PRODUCTS__ = ${safeJsonForScript(products)};</script>`;
 }

@@ -21,9 +21,13 @@ export function adminView(rows) {
 }
 
 const lines = s => s.split(/\r?\n/).map(t=>t.trim()).filter(Boolean);
-function cleanText(value,max=4000,verbatim=false) {
+function cleanText(value,max=4000,verbatim=false,previous='') {
+  // An unchanged reviewed line (e.g. a password safety warning) must not
+  // prevent edits to another paragraph. Never exempt newly added lines.
+  const existing = new Set(previous.split('\n'));
   if (typeof value !== 'string' || value.length>max ||
-      /https?:|www\.|[<>]|自动.{0,4}(?:发|交付)|秒发|秒到|密码|密钥|验证码|令牌|cookie|session|access[ _-]*token|库存|售罄/iu.test(value.normalize('NFKC'))) {
+      /https?:|www\.|[<>]|自动.{0,4}(?:发|交付)|秒发|秒到|密码|密钥|验证码|令牌|cookie|session|access[ _-]*token|库存|售罄/iu.test(
+        value.split('\n').filter(line=>!existing.delete(line)).join('\n').normalize('NFKC'))) {
     fail('请核对字段长度，仅填写本站人工交付说明，勿包含链接或登录资料。');
   }
   // HTML parsing and textarea.value would silently replace CR or NUL.
@@ -60,7 +64,7 @@ function changesFor(body,current,source) {
       patch.is_active=input;
     } else if (['title','short_spec_label','badge','purchase_note','summary'].includes(field)) {
       const text = cleanText(input,['title','short_spec_label','badge'].includes(field) ? 120 : 4000,
-        source && (field==='summary' || field==='purchase_note'));
+        source && (field==='summary' || field==='purchase_note'),source ? current[field] : undefined);
       if (!text.trim() && ['title','summary','short_spec_label'].includes(field)) fail('名称、规格和简介不能为空。');
       patch[field]=text;
     } else if (field==='price_cny' || field==='original_price_cny') {
@@ -73,7 +77,7 @@ function changesFor(body,current,source) {
       patch.features=source && text ? text.split('\n') : lines(text);
       if (source && patch.features.some(x=>!x.trim())) fail('权益标签不可为空。');
     } else if (field==='detailText') {
-      const text=cleanText(input,12000,source);
+      const text=cleanText(input,12000,source,source ? current.detailText : undefined);
       const items=source ? [text] : lines(text);
       if (items.join('\n')!==current.detailText) {
         if (source && !text.trim()) fail('请保留商品说明。');
@@ -99,7 +103,7 @@ export async function saveProduct(tx,id,body,withdraw=false) {
   if (!Object.keys(patch).length) return {product:admin,changed:false};
   if ('category_slug' in patch && !(await tx.get('SELECT 1 FROM categories WHERE slug=?',[patch.category_slug]))) fail('系列无效。');
   const next = row ? {...row} : {
-    ...key,eta_text:manualEta,is_active:1,stock:0,summary:admin.summary,badge:'',
+    ...key,eta_text:manualEta,is_active:admin.is_active,stock:0,summary:admin.summary,badge:'',
     features_json:'[]',detail_sections_json:'[]',original_price_cny:0,purchase_note:'',
   };
   for (const [field,value] of Object.entries(patch)) {

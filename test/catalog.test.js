@@ -18,14 +18,14 @@ test('release catalogue works without old products, manual edits precede any ord
   t.after(()=>db.close());
   await prepareStore(db);
   const rows=()=>listProducts(db,{includeInactive:true});
-  assert.equal(adminView(await rows()).products.length,19);
+  assert.equal(adminView(await rows()).products.length,22);
   await db.run('DELETE FROM products');
   const initial=catalogFor(await rows());
-  assert.equal(initial.adminProducts.length,17);
+  assert.equal(initial.adminProducts.length,20);
   assert.ok(initial.all.every(p=>p.available && !('stock' in p)));
   const versions=initial.adminProducts.map(p=>p.editVersion);
-  assert.equal(new Set(versions).size,17);
-  const first=initial.records.get(-21).admin;
+  assert.equal(new Set(versions).size,20);
+  const first=initial.records.get(-31).admin;
   const patch={editVersion:first.editVersion,price_cny:125};
   await assert.rejects(db.transaction(tx=>saveProduct(tx,-1,patch)),{status:409});
   await db.transaction(tx=>saveProduct(tx,first.id,patch));
@@ -40,10 +40,10 @@ test('release catalogue works without old products, manual edits precede any ord
     assert.equal(order.price_cny,admin.price_cny);
     if (p.id===first.id) assert.equal(order.price_cny,125);
   }
-  assert.equal((await rows()).length,17);
-  assert.equal(adminView(await rows()).stats.availableProducts,17);
-  await db.run("UPDATE products SET price_cny=1 WHERE slug LIKE 'xh-demand-1-21-%'");
-  const conflict=catalogFor(await rows()).records.get(-21);
+  assert.equal((await rows()).length,15);
+  assert.equal(adminView(await rows()).stats.availableProducts,15);
+  await db.run("UPDATE products SET price_cny=1 WHERE slug LIKE 'xh-demand-1-31-%'");
+  const conflict=catalogFor(await rows()).records.get(-31);
   assert.ok(!conflict.product.available && !conflict.admin.editable && !conflict.product.quote);
 });
 
@@ -60,35 +60,42 @@ test('inactive legacy rows and price conflicts remain protected',()=>{
   }
 });
 
-test('verified old prices reprice in place, but a reused code never inherits the old physical identity',async t=>{
+test('source prices, availability and archived offers are independent of local products',async t=>{
   const db=createDbAdapter({dbPath:':memory:'});
   t.after(()=>db.close());
   await prepareStore(db);
-  const blank=catalogFor([]);
-  for(const id of [-21,-27]) {
-    const {product}=blank.records.get(id);
-    await db.transaction(tx=>blank.resolve(tx,id,product.quote));
+  const rows=()=>listProducts(db,{includeInactive:true});
+  const initial=catalogFor(await rows());
+  const expected=new Map([[-31,90],[-32,50],[-27,670],[-28,525],[-19,120],[-20,635],[-24,55],
+    [-23,45],[-5,5],[-6,20],[-30,5],[-16,325],[-13,15],[-14,5],[-15,10]]);
+  assert.deepEqual(new Map(initial.products.map(p=>[p.id,p.price_cny])),expected);
+  for(const id of [-1,-21,-29,-22,-26]) {
+    const {admin,product}=initial.records.get(id);
+    assert.equal(admin.is_active,0);
+    assert.ok(!product.available && !product.quote && !initial.products.includes(product));
+    assert.equal(await initial.resolve(db,id,admin.quote),null);
+    const saved=await db.transaction(tx=>saveProduct(tx,id,{editVersion:admin.editVersion,badge:'下架备注'}));
+    assert.equal(saved.product.is_active,0);
+    assert.equal(saved.product.detailText,admin.detailText);
   }
-  const rows=await listProducts(db,{includeInactive:true});
-  for(const [id,oldPrice] of [[-21,120],[-27,655]]) {
-    const {key,product}=blank.records.get(id);
-    const old=rows.find(p=>p.slug===key.slug);
-    old.slug=old.slug.replace(/-v2$/,'');
-    old.price_cny=oldPrice;
-    if(id===-21) {
-      old.short_spec_label='3月成品-支持反重力';
-      old.summary='三个月 Gemini Pro 成品账号，仅适用于 Antigravity（反重力）。';
-    }
-    const audit=JSON.parse(old.seo_keywords);
-    audit.version='20261218-1515-8a14a6682444b95a9a5122b3';
-    Object.assign(audit.key,{slug:old.slug,price_cny:oldPrice,short_spec_label:old.short_spec_label});
-    old.seo_keywords=JSON.stringify(audit);
-    const current=catalogFor([old]).records.get(id);
-    assert.deepEqual(current.product,product);
-    assert.equal(current.row?.id,id===-21 ? undefined : old.id);
-    for(const changed of [{locked:1},{summary:'人工修改'},{is_active:0},{price_cny:1}]) {
-      const record=catalogFor([{...old,...changed}]).records.get(id);
-      assert.ok(!record.product.available && !record.product.quote && !record.product.original);
-    }
+  // Earlier editions can contain rebranded products or unpublished tiers.
+  const old=[
+    {id:300,slug:'xh-demand-1-29-sku-a5fb65b5',title:'手工改名',is_active:1,price_cny:135},
+    {id:301,slug:'xh-demand-2-20-sku-9cc07df6',is_active:0,price_cny:630},
+    {id:302,slug:'xh-demand-2-23-sku-e25196a9',is_active:1,price_cny:50},
+  ];
+  const before=await rows();
+  const next=catalogFor([...before,...old]);
+  assert.deepEqual(next.products,initial.products);
+  assert.deepEqual(next.other,initial.other);
+  assert.equal(next.other.length,2);
+  for (const id of [-20,-23]) {
+    const p=next.records.get(id).product;
+    const saved=await db.transaction(tx=>next.resolve(tx,id,p.quote));
+    assert.ok(saved.id<300);
+    assert.equal(saved.price_cny,expected.get(id));
   }
+  const after=await rows();
+  assert.deepEqual(after.filter(row=>before.some(p=>p.id===row.id)),before);
+  assert.deepEqual(catalogFor(after).other,initial.other);
 });

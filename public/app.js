@@ -1194,11 +1194,34 @@
     }
     filters.forEach(el=>el?.addEventListener('input',filterProducts));
 
+    const productModal = document.getElementById('productModal');
+    const productForm = document.getElementById('productForm');
+    const productSubmit = document.getElementById('productSubmitBtn');
+    let savingProduct = false;
+    let initialValues;
+
     async function updateProduct(product,patch,method='PATCH') {
-      await apiRequest(`/api/admin/products/${product.id}`,{
-        method,body:JSON.stringify({...patch,editVersion:product.editVersion}),
-      });
-      window.location.href = '/admin?tab=products';
+      if (savingProduct) return;
+      savingProduct = true;
+      productForm.inert = true;
+      productSubmit.textContent = '正在保存…';
+      try {
+        const result = product
+          ? await apiRequest(`/api/admin/products/${product.id}`,{
+              method,body:JSON.stringify({...patch,editVersion:product.editVersion}),
+            },200)
+          : await apiRequest('/api/admin/products',{method:'POST',body:JSON.stringify(patch)},201);
+        if (!result.ok || !result.product?.editVersion || (product && result.product.id!==product.id)) {
+          throw new Error('未收到有效的保存结果，请核对商品后重试。');
+        }
+        window.removeEventListener('beforeunload',protectDraft);
+        window.location.href = '/admin?tab=products';
+      } catch (error) {
+        savingProduct = false;
+        productForm.inert = false;
+        productSubmit.textContent = '保存商品';
+        throw error;
+      }
     }
     for (const row of document.querySelectorAll('[data-product-row]')) {
       const p = adminProductMap.get(Number(row.dataset.productRow));
@@ -1228,7 +1251,6 @@
       });
     }
 
-    const productModal = document.getElementById('productModal');
     const productModalTitle = document.getElementById('productModalTitle');
     const productModalAlert = document.getElementById('productModalAlert');
     const pmFields = {
@@ -1250,8 +1272,19 @@
     };
 
     const localOptions = pmFields.category?.innerHTML;
+    const values = () => JSON.stringify(Object.values(pmFields).map(field=>field.value));
+    function protectDraft(event) {
+      if (values()===initialValues) return;
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    function closeEditor() {
+      if (savingProduct || (values()!==initialValues && !window.confirm('放弃未保存的商品修改？'))) return;
+      window.removeEventListener('beforeunload',protectDraft);
+      productModal.close();
+    }
     function openProductModal(product = null) {
-      if (!productModal) return;
+      if (!productModal || productModal.open || savingProduct) return;
       if (productModalAlert) productModalAlert.hidden = true;
       const demand = product?.source==='xihu';
       pmFields.category.innerHTML=localOptions;
@@ -1294,8 +1327,10 @@
         pmFields.features.value = '';
         pmFields.detail.value = '';
       }
-      productModal.hidden = false;
-      productModal.querySelector('.modal-card').scrollTop=0;
+      initialValues = values();
+      productModal.showModal();
+      productModal.scrollTop=0;
+      window.addEventListener('beforeunload',protectDraft);
     }
 
     document.getElementById('openAddProductBtn')?.addEventListener('click', () => openProductModal(null));
@@ -1305,15 +1340,16 @@
         if (p) openProductModal(p);
       });
     });
-    document.getElementById('closeProductModalBtn')?.addEventListener('click', () => {
-      if (productModal) productModal.hidden = true;
-    });
-    productModal?.addEventListener('click', (e) => {
-      if (e.target === productModal) productModal.hidden = true;
+    document.getElementById('closeProductModalBtn')?.addEventListener('click',closeEditor);
+    productModal?.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeEditor();
     });
 
-    document.getElementById('productForm')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
+    // Only the save button commits changes. Leave Enter to IMEs and multiline fields.
+    productForm?.addEventListener('submit',e=>e.preventDefault());
+    productSubmit?.addEventListener('click', async () => {
+      if (savingProduct || !productForm.reportValidity()) return;
       if (productModalAlert) productModalAlert.hidden = true;
       const pid = pmFields.id.value.trim();
       const payload = {
@@ -1335,15 +1371,10 @@
           const initial = {...p,featuresText:p.features.join('\n')};
           if (p.source==='xihu') delete payload.stock;
           for (const k of Object.keys(payload)) if (payload[k]===initial[k]) delete payload[k];
-          return await updateProduct(p,payload);
+          await updateProduct(p,payload);
         } else {
-          await apiRequest('/api/admin/products', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
-          showToast('新商品已创建并上架');
+          await updateProduct(null,payload);
         }
-        window.location.href = '/admin?tab=products';
       } catch (err) {
         if (productModalAlert) {
           productModalAlert.textContent = err.message;

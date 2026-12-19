@@ -1,4 +1,5 @@
 import { escapeHtml, formatCny, safeJsonForScript } from '../utils.js';
+import { sourceSections } from '../catalog.js';
 import { getCategoryIconSvg } from './layout.js';
 
 export function renderSeriesPage({ category, seriesProducts, selectedProduct, allCategories }) {
@@ -198,7 +199,12 @@ export function renderDetailSectionsHtml(product) {
         <h3>购买须知</h3>
         <ol>${product.purchase_note.split('\n').map(t=>`<li>${escapeHtml(t)}</li>`).join('')}</ol>
       </section>` : '';
-    return detail.map(renderSourceSection).join('') + notice;
+    return detail.flatMap(section=>{
+      // Keep the same formatting when the merchant edits the Markdown in place.
+      const [text] = section.items;
+      return section.title==='商品详情与说明' && section.items.length===1 && /^#{2,3} /u.test(text)
+        ? sourceSections(text) : [section];
+    }).map(renderSourceSection).join('') + notice;
   }
   return sections
     .map(
@@ -219,14 +225,10 @@ function renderSourceSection(section) {
   const title = escapeHtml(section.title);
   const lines = section.items.map(escapeHtml);
   if (section.sourceExtra) return `<p class="detail-tip"><strong>${title}</strong>${lines[0]}</p>`;
+  const heading = !title ? '' : section.level===2 ? `<h2>${title}</h2>` : `<h3>${title}</h3>`;
   if (section.paragraphs) {
-    return `<div class="editorial-section detail-copy">${lines.map(t=>`<p>${t}</p>`).join('')}</div>`;
+    return `<section class="editorial-section detail-copy">${heading}${lines.map(t=>`<p>${t}</p>`).join('')}</section>`;
   }
-  if (section.numbered) {
-    // The source presents each blank-line-separated item as its own list.
-    return `<div class="editorial-section detail-copy">${lines.map(t=>`<ol><li>${t}</li></ol>`).join('')}</div>`;
-  }
-  const heading = section.level===2 ? `<h2>${title}</h2>` : `<h3>${title}</h3>`;
   return `<section class="editorial-section detail-copy${section.sourceList ? ' source-list' : ''}">${heading}
     <ul>${lines.map(t=>`<li>${t}</li>`).join('')}</ul></section>`;
 }

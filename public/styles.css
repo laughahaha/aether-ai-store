@@ -2945,9 +2945,23 @@ button:disabled {
 }
 
 .product-modal {
+  margin: auto;
+  color: inherit;
+  background: #101629;
+  width: calc(100% - 32px);
   max-width: 620px;
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.product-modal::backdrop {
+  background: rgba(2, 4, 10, 0.72);
+}
+
+body:has(.product-modal[open]) {
+  overflow: hidden;
 }
 
 .modal-grid-2 {

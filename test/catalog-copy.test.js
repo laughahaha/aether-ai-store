@@ -72,27 +72,46 @@ test('copy survives form echo, local lock, stale edit and unrelated change',asyn
   assert.equal(catalogFor(locked).records.get(-5).admin.editable,false);
 });
 
-test('direct three-month detail includes all delivery and exclusion bullets in order',()=>{
-  const {product,admin}=catalogFor([]).records.get(-1);
-  const sections=product.detail_sections;
-  assert.deepEqual(sections.map(s=>s.title),['重要提示：','服务内容','交付','不保证范围','退款','购买须知','本站交付']);
-  assert.deepEqual(sections[2].items,[
-    '下单后提交账号，排队处理',
-    '请按提示提前准备好提交充值所需要的账号，避免充值失败浪费时间',
-    '通常 15~30 分钟完成；高峰期排队处理，可能超过 12 小时，急单慎拍',
-  ]);
-  assert.deepEqual(sections[3].items,[
-    'Antigravity 与 Gemini 模型的使用权限以账号自身状态、网络环境和账号地区为准，不在保证范围内',
-    '后续 Google 官方政策变动不在保证范围内',
-    '因个人网络环境或违反官方政策导致订阅失效、Antigravity 封禁的，不在质保范围内',
-  ]);
-  const html=renderDetailSectionsHtml(product);
-  assert.doesNotMatch(html,/下文涉及提交账号的步骤/);
-  for(const section of sections.slice(1,5)) {
-    assert.ok(admin.detailText.includes(['### '+section.title,...section.items.map(s=>'- '+s)].join('\n')));
-    for (const line of section.items) assert.ok(html.includes('<li>'+line+'</li>'));
+test('all reviewed delivery terms, cautions and warranty exclusions appear in order',()=>{
+  for (const {product,admin} of catalogFor([]).records.values()) {
+    const copy=sourceCopy[admin.code];
+    const sections=product.detail_sections.filter(s=>!s.sourceExtra).slice(0,-2);
+    assert.deepEqual(sections.map(s=>s.title),['规格','服务内容','交付方式','注意事项','售后政策']);
+    const text=sections.flatMap(s=>['## '+s.title,...s.items.map(line=>s.sourceList ? '- '+line : line)]);
+    assert.deepEqual(text,copy.detailMarkdown.split('\n').filter(Boolean));
+    const html=renderDetailSectionsHtml(product);
+    let offset=0;
+    for(const section of sections) {
+      for (const value of [section.title,...section.items]) {
+        const pos=html.indexOf(value,offset);
+        assert.ok(pos>=offset,admin.code+' '+value);
+        offset=pos+value.length;
+      }
+    }
+    for(const line of copy.preOrderNotice.split('\n')) {
+      const pos=html.indexOf('<li>'+line+'</li>',offset);
+      assert.ok(pos>=offset,admin.code);
+      offset=pos+line.length;
+    }
+    assert.doesNotMatch(JSON.stringify(product),/提交账号、密码|提交 Session JSON|输入二级密码|输入 2FA|填写 Google 账号/iu);
   }
-  assert.equal(admin.purchase_note.split('\n').length,5);
+});
+
+test('editing one field preserves other reviewed text, including unchanged safety warnings',async t=>{
+  const db=createDbAdapter({dbPath:':memory:'});
+  t.after(()=>db.close());
+  await prepareStore(db);
+  const view=async()=>catalogFor(await listProducts(db,{includeInactive:true}));
+  const p=(await view()).records.get(-32).admin;
+  const revised=p.detailText.replace('订阅时长：','可用时长：');
+  assert.notEqual(revised,p.detailText);
+  const update=(a,patch)=>db.transaction(tx=>saveProduct(tx,a.id,{...patch,editVersion:a.editVersion}));
+  const q=(await update(p,{title:'新名称',detailText:revised})).product;
+  assert.equal(q.detailText,revised);
+  assert.ok(renderDetailSectionsHtml(q).includes('<h2>交付方式</h2>'));
+  assert.equal(q.purchase_note,p.purchase_note);
+  assert.equal(q.summary,p.summary);
+  await assert.rejects(update(q,{detailText:revised+'\n提交密码'}),{status:400});
 });
 
 test('escaped detail and notice, default notices, and withdrawn editor fields',()=>{

@@ -52,27 +52,16 @@ for (const [code,copy] of Object.entries(sourceCopy)) {
   }
 }
 
-// Each release SKU owns its order identity. Prior rows remain read-only.
-function identity({group,item,price,suffix = ''}) {
+// Each source edition has its own physical order rows. An older, repurposed
+// offer and its manual overrides remain intact for history and rollback.
+function identity({group,item,price}) {
   return {
-    slug:'xh-demand-' + group.id + '-' + item.id + '-' + item.code + suffix,
+    slug:'xh-demand-' + group.id + '-' + item.id + '-' + item.code + '-' + edition,
     category_slug:({'gemini-ultra':'gemini','group-1ca3b3ea':'google'})[group.slug] || group.slug,
     title:item.title,short_spec_label:item.spec,price_cny:price,delivery_type:manualDelivery,
   };
 }
 
-// Keep existing price-only rows and their field locks. New rows for changed
-// offers use separate keys so the previous application can still read its rows.
-const priorOffers = new Map([
-  ['sku-e0ce651c',{price:655}], ['sku-b58eb7d7',{price:580}], ['sku-91b292ba',{price:1025}],
-  ['sku-8fd42348',{price:120,spec:'3月成品-支持反重力',
-    summary:'三个月 Gemini Pro 成品账号，仅适用于 Antigravity（反重力）。'}],
-]);
-
-// Only a verified machine edition may supply an old price.
-// Human edits never qualify as a previous machine price.
-const previousRevision = '20261217-2341-f8b19fd258f638bf1f3912e9';
-const previousPrices = new Map([['sku-8fd42348',110]]);
 const independent = new Set(['gemini-pro-1m-direct','gemini-ultra-5x-family']);
 const historical = new Set(Object.values(XIHU_SKU_TO_SLUG).filter(s=>!independent.has(s)));
 export function reservedSlug(slug) {
@@ -85,24 +74,18 @@ export function fingerprint(row,fields,version) {
     row.summary,row.features_json,row.detail_sections_json,row.purchase_note,row.is_active]);
 }
 
-function machineVersion(entry) {
-  return entry.suffix || entry.item.code==='sku-a5fb65b5' ? edition : storageRevision;
-}
-
-function demandFields(entry,row,allowManual=true) {
+function demandFields(entry,row) {
   if (!row) return [];
   try {
     const audit = JSON.parse(row.seo_keywords);
     const key = identity(entry);
     if (audit.locked || audit.manual || row.locked) return null;
-    if (allowManual && audit.mode === 'admin-demand' && audit.key === key.slug &&
+    if (audit.mode === 'admin-demand' && audit.key === key.slug &&
         audit.digest === fingerprint(row,audit.fields,audit.version) && Array.isArray(audit.fields) &&
         row.category_slug === key.category_slug && row.delivery_type === manualDelivery) {
       return audit.fields;
     }
-    if (audit.version === previousRevision && machineVersion(entry)===storageRevision) {
-      key.price_cny = previousPrices.get(entry.item.code) ?? entry.price;
-    } else if (audit.version !== machineVersion(entry)) return null;
+    if (audit.version !== edition) return null;
     if (audit.mode !== 'on-demand' || audit.before !== null ||
         JSON.stringify(audit.key) !== JSON.stringify(key) ||
         Object.keys(key).some(k=>row[k] !== key[k]) || row.summary !== entry.item.summary ||
@@ -110,24 +93,6 @@ function demandFields(entry,row,allowManual=true) {
         row.features_json !== '[]' || row.detail_sections_json !== '[]' || row.purchase_note !== '') return null;
     return [];
   } catch { return null; }
-}
-
-function resolveOffer(entry,bySlug) {
-  const prior = priorOffers.get(entry.item.code);
-  const existing = bySlug.get(identity(entry).slug);
-  if (!prior) return {entry,row:existing};
-  const next = {...entry,suffix:'-v2'};
-  const current = bySlug.get(identity(next).slug);
-  if (!existing) return {entry:next,row:current};
-  const old = {...entry,price:prior.price};
-  if (prior.spec) {
-    // The upstream code was reused for a different verification tier. Never
-    // transfer a previous order ID or bypass a locked, edited or hidden row.
-    old.item = {...entry.item,spec:prior.spec,summary:prior.summary};
-    const blocked = !demandFields(old,existing,false) || existing.is_active!==1;
-    return {entry:next,row:current,guard:existing,blocked};
-  }
-  return {entry,row:existing,validate:old,blocked:!!current};
 }
 
 function legacyConflict(entry,previous,native) {
@@ -147,7 +112,7 @@ function legacyConflict(entry,previous,native) {
 }
 
 function marker(entry) {
-  return JSON.stringify({mode:'on-demand',version:machineVersion(entry),before:null,key:identity(entry)});
+  return JSON.stringify({mode:'on-demand',version:edition,before:null,key:identity(entry)});
 }
 
 export function editableSections(product) {
@@ -155,53 +120,47 @@ export function editableSections(product) {
   return product.id < 0 ? sections.filter(s=>!s.sourceExtra) : sections;
 }
 
-// Recognise only the reviewed plain headings, lists and paragraphs. Keep
-// the unmodified Markdown separately for the merchant's detail field.
-function sourceSections(markdown) {
+// The reviewed source format consists of titled paragraphs and bullet lists.
+// The full Markdown remains the editor value, with HTML escaping only at render.
+export function sourceSections(markdown) {
   return markdown.split(/\n(?=#{2,3} )/u).map(block=>{
-    const lines = block.split('\n');
-    const heading = /^(#{2,3}) (.+)$/u.exec(lines[0]);
-    if (heading) {
-      const bullets = lines.slice(1).filter(Boolean);
-      if (bullets.length && bullets.every(s=>s.startsWith('- '))) {
-        return {title:heading[2],level:heading[1].length,sourceList:true,items:bullets.map(s=>s.slice(2))};
-      }
+    const [line,...body] = block.split('\n');
+    const heading = /^(#{2,3}) (.+)$/u.exec(line);
+    const lines = body.filter(Boolean);
+    if (!heading || !lines.length || (lines.some(s=>s.startsWith('- ')) && !lines.every(s=>s.startsWith('- ')))) {
+      return {title:'',paragraphs:true,items:[block]};
     }
-    const paragraphs = block.split('\n\n');
-    if (paragraphs.every(s=>/^\d+\. /u.test(s))) {
-      return {title:'',numbered:true,items:paragraphs.map(s=>s.replace(/^\d+\. /u,''))};
+    const section = {title:heading[2],level:heading[1].length};
+    if (lines.every(s=>s.startsWith('- '))) {
+      return {...section,sourceList:true,items:lines.map(s=>s.slice(2))};
     }
-    return {title:'',paragraphs:true,items:paragraphs.map(s=>s.replaceAll('\n',' '))};
+    return {...section,paragraphs:true,items:lines};
   });
 }
 
 function project(entry,row,fields,unavailable) {
   const {group,item,slug,price} = entry;
-  const copy = unavailable ? {} : sourceCopy[item.code] ?? {};
+  const copy = sourceCopy[item.code];
   const status = unavailable ? '该规格暂不接受订单。'
     : '下单后在本站付款，售后核实到账后按需人工发货。联系售后 QQ 只需订单号，切勿发送登录资料或查单码。需要授权或兑换时请本人在官方页面完成。';
   const value = (field,fallback) => fields.includes(field) ? row[field] : fallback;
   const title = value('title',item.title);
   const spec = value('short_spec_label',item.spec);
-  // A withdrawn offer still needs its correct fields in the merchant editor.
-  // Keep manual overrides and never bind terms across a changed title or tier.
-  const terms = (!unavailable || unavailable==='已下架') && title===item.title && spec===item.spec
-    ? sourceCopy[item.code] : {};
-  const note = value('purchase_note',terms.preOrderNotice ?? item.note);
-  const markdown = fields.includes('detail_sections') ? undefined : terms.detailMarkdown;
+  // Only fields explicitly saved against this edition override the snapshot.
+  const note = value('purchase_note',copy.preOrderNotice);
+  const markdown = fields.includes('detail_sections') ? undefined : copy.detailMarkdown;
   return {
     id:-item.id,slug,category_slug:group.slug,category_name:group.name,category_accent:group.accent,
     title,short_spec_label:spec,badge:value('badge',''),price_cny:value('price_cny',price),
     original_price_cny:value('original_price_cny',0),
     available:!unavailable,review_hold:false,unavailable,delivery_type:manualDelivery,eta_text:unavailable || manualEta,
-    summary:value('summary',copy.description ?? item.summary),
-    features:value('features',copy.highlights ?? [spec]),purchase_note:note,
+    summary:value('summary',copy.description),
+    features:value('features',copy.highlights),purchase_note:note,
     seo_keywords:[group.name,title,spec].join(','),
     ...(markdown !== undefined ? {detailMarkdown:markdown} : {}),
     detail_sections:[
-      ...(terms.extraNote ? [{title:'重要提示：',items:[terms.extraNote],sourceExtra:true}] : []),
-      ...(markdown !== undefined ? sourceSections(markdown)
-        : value('detail_sections',item.details.length ? [{title:'商品说明与限制',items:item.details}] : [])),
+      ...(copy.extraNote ? [{title:'重要提示：',items:[copy.extraNote],sourceExtra:true}] : []),
+      ...(markdown !== undefined ? sourceSections(markdown) : row.detail_sections),
       ...(note ? [{title:'购买须知',items:[note]}] : []),
       {title:'本站交付',items:[status]},
     ],
@@ -217,12 +176,10 @@ export function catalogFor(rows) {
   const aliases = new Map();
   const products = [], other = [];
   function bind(product,row,entry,conflict,fields,dependencies=[]) {
-    const listed = [row,...dependencies].every(r=>!r || r.is_active===1);
+    const listed = (row ? row.is_active===1 : !entry.item.soldOut) &&
+      dependencies.every(r=>!r || r.is_active===1);
     if (listed && product.available) {
-      // Price-only updates may resolve to a verified historical row or a new
-      // row. Bind the quote to the same public offer in either case.
-      const offer = entry && priorOffers.has(entry.item.code) ? {...entry,suffix:'-v2'} : entry;
-      product.quote = digest([storageRevision,product,offer ? identity(offer).slug : row.id]);
+      product.quote = digest([storageRevision,product,entry ? identity(entry).slug : row.id]);
     }
     const admin = {
       ...product, source:entry ? 'xihu' : 'local', code:entry?.item.code || product.slug,
@@ -235,15 +192,15 @@ export function catalogFor(rows) {
     records.set(product.id,{product,admin,row,entry,key:entry && identity(entry)});
     if (listed) (entry ? products : other).push(product);
   }
-  for (const offer of entries) {
-    const {entry,row,validate=entry,blocked,guard} = resolveOffer(offer,bySlug);
+  for (const entry of entries) {
+    const row = bySlug.get(identity(entry).slug);
     const previous = bySlug.get(entry.localSlug);
     const native = bySlug.get(entry.slug);
-    const fields = blocked ? null : demandFields(validate,row);
+    const fields = demandFields(entry,row);
     const conflict = legacyConflict(entry,previous,native) || (fields ? '' : '商品信息变更');
-    const unavailable = conflict || ([row,guard].some(r=>r && r.is_active !== 1) ? '已下架' : '');
-    const product = project(entry,row,fields || [],unavailable);
-    bind(product,row,entry,conflict,fields || [],guard ? [previous,native,guard] : [previous,native]);
+    const hidden = row ? row.is_active!==1 : entry.item.soldOut;
+    const product = project(entry,row,fields || [],conflict || (hidden ? '已下架' : ''));
+    bind(product,row,entry,conflict,fields || [],[previous,native]);
     if (entry.localSlug !== entry.slug && previous && records.get(product.id).admin.is_active) aliases.set(entry.localSlug,product);
   }
   for (const row of rows) {
