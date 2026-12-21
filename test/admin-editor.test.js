@@ -7,8 +7,24 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
+
+async function checkCopy(shop,fields) {
+  const main=shop.locator('.workspace-main');
+  assert.equal(await main.locator('#wsProductSummary').textContent(),fields.pmSummary);
+  assert.deepEqual(await main.locator('.ws-feature-chip').allTextContents(),fields.pmFeatures.split('\n'));
+  assert.equal(await main.locator('.detail-copy li').textContent(),fields.pmDetail);
+  assert.equal(await main.locator('.detail-tip').textContent(),'质保说明'+fields.pmExtraNote);
+  for(const label of ['商品简介','发货内容','商品详情与说明','质保说明']) {
+    assert.ok(await main.getByText(label,{exact:true}).isVisible());
+  }
+  assert.equal(await main.locator('a,img,script').count(),0);
+  assert.doesNotMatch(await main.innerText(),/本站交付|重要提示：/);
+  assert.equal(await shop.locator('.other-series-bar').count(),0);
+  assert.ok(await main.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+}
 
 async function checkSeriesEditor(page,shop,site,width) {
   const [first,second]=width===1440 ? ['gemini-ultra','gpt'] : ['group-1ca3b3ea','muse'];
@@ -35,9 +51,30 @@ async function checkSeriesEditor(page,shop,site,width) {
     await page.selectOption('#pmCategory',first);
   }
   for (const [key,value] of Object.entries(fields)) await page.fill('#'+key,value);
+  await shop.goto(site+'/item/'+first);
   const {id,slug}=await save('POST');
   const row=page.locator('[data-product-row="'+id+'"]');
   const spec='[data-spec-product-id="'+id+'"]';
+  await shop.click(spec); // New SKU arrived in an already-open, separate buyer session.
+  await checkCopy(shop,fields);
+  await row.locator('.edit-product-btn').click();
+  const copy={pmSummary:'新简介 <img src=x> & "正文"\n第二行',pmFeatures:'兑换码 <b>\n使用说明 & 条款',
+    pmDetail:'新说明\n\n</script><script>throw Error()</script>',pmExtraNote:'新质保\n<链接> & '+ 'x'.repeat(120)};
+  Object.assign(fields,copy);
+  for (const [key,value] of Object.entries(copy)) await page.fill('#'+key,value);
+  await save('PATCH');
+  await shop.waitForFunction(text=>document.querySelector('#wsProductSummary')?.textContent===text,copy.pmSummary);
+  await checkCopy(shop,fields);
+  await shop.click('#toggleEditorialBtn');
+  await shop.locator('[data-spec-product-id]:not('+spec+')').first().click();
+  assert.ok(await shop.isVisible('#wsEditorialBody'));
+  assert.ok(!(await shop.innerText('.workspace-main')).includes('新质保'));
+  await shop.click(spec);
+  await checkCopy(shop,fields);
+  if (width===390) await shop.click('#mobileMenuBtn');
+  await shop.click((width===390?'.mobile-nav-link':'.nav-link')+'[href="/item/'+second+'"]');
+  await shop.waitForURL(site+'/item/'+second);
+  assert.equal(await shop.locator('.other-series-bar').count(),0);
   for (const category of [first,second]) {
     await page.reload();
     await page.selectOption('#adminCategory',category);
@@ -54,6 +91,7 @@ async function checkSeriesEditor(page,shop,site,width) {
     await card.click();
     await shop.click(spec);
     await shop.reload();
+    await checkCopy(shop,fields);
     assert.equal(await shop.innerText('#wsProductTitle'),fields.pmTitle);
     assert.equal(await shop.getAttribute('#wsBuyNowBtn','data-product-id'),String(id));
     assert.ok(await shop.isEnabled('#wsBuyNowBtn'));
@@ -61,6 +99,7 @@ async function checkSeriesEditor(page,shop,site,width) {
     assert.ok((await shop.innerText('#wsEditorialBody')).includes(fields.pmExtraNote));
     assert.equal(await shop.locator('.purchase-panel .copy-qq-btn,.delivery-scope').count(),0);
     if (category===first) {
+      await shop.goto(site+'/');
       await page.selectOption('#pmCategory',second);
       fields.pmTitle+=' 已修改';
       fields.pmFeatures='电子凭证\n使用步骤';
@@ -79,9 +118,106 @@ async function checkSeriesEditor(page,shop,site,width) {
       await shop.click('#submitOrderBtn');
       await shop.waitForSelector('.qr-checkout-panel');
       assert.equal(await shop.locator('#cartDrawerBody .copy-qq-btn,#supportDialog[open]').count(),0);
+      await page.reload();
+      await row.locator('.edit-product-btn').click();
+      fields.pmSummary='付款码关闭后更新 '+width;
+      await page.fill('#pmSummary',fields.pmSummary);
+      await save('PATCH');
+      await shop.waitForFunction(()=>window.receivedUpdate);
+      assert.ok(await shop.isVisible('.qr-checkout-panel'));
+      await shop.click('#closeCartBtn');
+      await shop.waitForFunction(text=>document.querySelector('#wsProductSummary')?.textContent===text,fields.pmSummary);
     }
   }
-  console.log(width,'created, moved, verified and checked isolated checkout',first,second);
+  console.log(width,'live create, four text fields, SKU and top navigation, move and QR checkout',first,second);
+  return id;
+}
+
+async function checkDeletion(page,shop,site,width,orderedId,dbPath,restart) {
+  const api=site+'/api/admin/products';
+  const {product:empty}=await (await page.request.post(api,{data:{
+    title:'无订单 '+width,category_slug:'gemini',price_cny:1,stock:1,detailText:'  ',featuresText:'',extraNote:'',
+  }})).json();
+  await shop.goto(site+'/product/'+empty.slug);
+  for (const selector of ['.detail-editorial-card','#wsFeaturePills']) assert.ok(await shop.isHidden(selector));
+  await shop.click('[data-spec-product-id="-32"]');
+  assert.ok(await shop.isVisible('#wsEditorialBody'));
+  await shop.click('[data-spec-product-id="'+empty.id+'"]');
+  assert.ok(await shop.isHidden('.detail-editorial-card'));
+  await shop.goto(site+'/');
+  const sourceId=width===1440?-6:-16;
+  const source=(await (await shop.request.get(site+'/api/products')).json()).products.find(p=>p.id===sourceId);
+  const purchase=await shop.request.post(site+'/api/orders',{data:{requestId:randomUUID(),contactEmail:'buyer@example.invalid',
+    items:[{productId:source.id,quantity:1,quote:source.quote}],paymentProvider:'wechat_qr'}});
+  assert.equal(purchase.status(),201);
+  const sourceRow=(await purchase.json()).order.items[0].product_id;
+  assert.ok(sourceRow>0);
+  await page.reload(); // Checkout changed the stock and edit version.
+  const ids=[empty.id,orderedId,width===1440?-30:-23,sourceId];
+  const removed=await page.evaluate(ids=>ids.map(id=>window.__ADMIN_PRODUCTS__.find(p=>p.id===id)),ids);
+  function snapshot() {
+    const db=new DatabaseSync(dbPath,{readOnly:true});
+    try {
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+      return {orders:db.prepare('SELECT * FROM orders ORDER BY id').all(),
+        items:db.prepare('SELECT * FROM order_items ORDER BY id').all(),
+        manual:db.prepare('SELECT id,is_active FROM products WHERE id IN (?,?)').all(empty.id,orderedId)};
+    } finally { db.close(); }
+  }
+  const before=snapshot();
+  assert.ok(before.items.some(i=>i.product_id===orderedId));
+  assert.ok(before.items.some(i=>i.product_id===sourceRow));
+  for (const p of removed) {
+    const url=api+'/'+p.id;
+    const button=page.locator('[data-product-row="'+p.id+'"] .delete-product-btn');
+    assert.equal(await button.textContent(),'删除');
+    let prompt;
+    page.once('dialog',async d=>{prompt=d.message();await d.dismiss();});
+    await button.click();
+    assert.ok(prompt.includes(p.title) && prompt.includes('历史订单'));
+    assert.equal((await page.request.get(url)).status(),200);
+    assert.equal((await page.request.delete(url,{data:{editVersion:p.editVersion}})).status(),400);
+    assert.equal((await shop.request.delete(url,{data:{confirmDelete:true,editVersion:p.editVersion}})).status(),401);
+    assert.equal((await page.request.delete(url,{data:{confirmDelete:true,editVersion:'stale'}})).status(),409);
+    page.once('dialog',d=>d.accept());
+    const [res]=await Promise.all([page.waitForResponse(r=>r.url()===url && r.request().method()==='DELETE'),
+      page.waitForEvent('load'),button.click()]);
+    assert.equal(res.status(),200);
+    assert.equal(await button.count(),0);
+    assert.equal((await page.request.patch(url,{data:{is_active:1,editVersion:p.editVersion}})).status(),404);
+  }
+  for (const restarted of [false,true]) {
+    if (restarted) await restart();
+    await page.reload();
+    await shop.reload();
+    const apiProducts=(await (await shop.request.get(site+'/api/products')).json()).products;
+    const sitemap=await (await shop.request.get(site+'/sitemap.xml')).text();
+    const alias=width===1440?'muse-token-31b':'claude-pro-1m-account';
+    assert.equal((await shop.request.get(site+'/product/'+alias)).status(),404);
+    if (sourceId===-16) {
+      assert.ok(!sitemap.includes('/item/claude<'));
+      assert.equal((await shop.request.get(site+'/item/claude')).status(),404);
+    }
+    for (const p of removed) {
+      assert.equal(await page.locator('[data-product-row="'+p.id+'"]').count(),0);
+      assert.equal((await page.request.get(api+'/'+p.id)).status(),404);
+      assert.ok(!apiProducts.some(x=>x.id===p.id));
+      assert.ok(!(await shop.content()).includes(p.slug));
+      assert.ok(!sitemap.includes('/product/'+p.slug+'<'));
+      const series=site+'/item/'+p.category_slug;
+      assert.ok(!(await (await shop.request.get(series)).text()).includes(p.slug));
+      assert.equal((await shop.request.get(series+'?sku='+p.slug)).status(),404);
+      assert.equal((await shop.request.get(site+'/product/'+p.slug)).status(),404);
+      assert.equal((await shop.request.post(site+'/api/orders',{data:{requestId:randomUUID(),contactEmail:'buyer@example.invalid',
+        items:[{productId:p.id,quantity:1,quote:p.quote}],paymentProvider:'wechat_qr'}})).status(),409);
+    }
+    const after=snapshot();
+    assert.deepEqual(after.orders,before.orders);
+    assert.deepEqual(after.items,before.items);
+    assert.deepEqual(after.manual.map(p=>p.id),[orderedId]);
+    assert.ok(after.manual[0].is_active!==1);
+  }
+  console.log(width,'delete cancel/confirm, protected orders, unreferenced and built-in SKUs, restart',ids);
 }
 
 // PLAYWRIGHT_CORE points to a local playwright-core installation. No production URL or credentials.
@@ -141,9 +277,19 @@ test('only explicit saves leave the product editor, including after a server res
     assert.match(await modal.locator('[for=pmFeatures]').textContent(),/发货内容/);
     assert.equal(await modal.locator('[for=pmExtraNote]').textContent(),'质保说明');
     const shop=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390});
+    await shop.addInitScript(()=>{
+      window.EventSource=class extends EventSource {
+        constructor(url) {
+          super(url);
+          this.addEventListener('message',()=>{window.receivedUpdate=true;});
+        }
+      };
+    });
     shop.on('pageerror',e=>errors.push(e.message));
     await shop.route('**/*',r=>new URL(r.request().url()).origin===site ? r.continue() : r.abort());
-    await checkSeriesEditor(page,shop,site,width);
+    shop.setDefaultTimeout(7000);
+    const orderedId=await checkSeriesEditor(page,shop,site,width);
+    await checkDeletion(page,shop,site,width,orderedId,env.DB_PATH,async()=>{await stop();await start();});
     await shop.close();
     const ids=width===390 ? [-19,-27] : [-5,-31];
     for(const id of ids) {
@@ -218,7 +364,7 @@ test('only explicit saves leave the product editor, including after a server res
       await storefront.goto(site+'/product/'+p.slug);
       await storefront.reload();
       const detail=storefront.locator('#wsEditorialBody');
-      assert.equal(await detail.locator('.detail-tip').textContent(),'重要提示：'+fields.pmExtraNote);
+      assert.equal(await detail.locator('.detail-tip').textContent(),'质保说明'+fields.pmExtraNote);
       assert.equal(await detail.locator('.detail-copy li').textContent(),fields.pmDetail);
       assert.deepEqual(await detail.locator('.purchase-notice li').allTextContents(),before.purchase_note.split('\n'));
       assert.equal(await detail.locator('a,img,script,b').count(),0);

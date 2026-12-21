@@ -21,6 +21,7 @@ import {
 import { manualDelivery } from '../fulfillment.js';
 import { adminView, createProduct, saveProduct } from '../catalog-admin.js';
 import { catalogFor, categories } from '../catalog.js';
+import { notifySeries } from '../catalog-updates.js';
 import { isValidEmail, readJsonBody, sendJson } from '../utils.js';
 
 async function requireAuth(db, req, res) {
@@ -675,7 +676,15 @@ export async function handleApiRoute(req, res, url, db) {
       const creating = method==='POST' && !adminProductMatch[1];
       if (creating || (adminProductMatch[1] && ['PATCH','DELETE'].includes(method))) {
         const body = await readJsonBody(req, 1024 * 1024);
-        const result = await db.transaction(tx=>creating ? createProduct(tx,body) : saveProduct(tx,id,body,method==='DELETE'));
+        // Older admin tabs used DELETE with is_active:0 to withdraw only.
+        const remove = method==='DELETE' && body?.confirmDelete===true;
+        if (method==='DELETE' && !remove && body?.is_active!==0) {
+          return sendJson(res,400,{ok:false,error:'请确认删除商品。'});
+        }
+        const patch = method==='DELETE' && !remove ? {is_active:0,editVersion:body.editVersion} : body;
+        const {previousCategory,...result} = await db.transaction(tx=>creating
+          ? createProduct(tx,body) : saveProduct(tx,id,patch,remove));
+        if (result.changed!==false) notifySeries(previousCategory,result.product?.category_slug);
         return sendJson(res,creating ? 201 : 200,{ok:true,...result});
       }
     }

@@ -1,8 +1,8 @@
 import { escapeHtml, formatCny, safeJsonForScript } from '../utils.js';
-import { sourceSections } from '../catalog.js';
+import { editableSections, sourceSections } from '../catalog.js';
 import { getCategoryIconSvg } from './layout.js';
 
-export function renderSeriesPage({ category, seriesProducts, selectedProduct, allCategories }) {
+export function renderSeriesPage({ category, seriesProducts, selectedProduct, catalogVersion }) {
   const current = selectedProduct || seriesProducts[0];
   const isSoldOut = !current.available;
   const discount =
@@ -10,7 +10,8 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
       ? ((current.price_cny / current.original_price_cny) * 10).toFixed(1).replace(/\.0$/, '')
       : '';
 
-  const otherCategories = allCategories.filter((c) => c.slug !== category.slug);
+  const detail = renderDetailSectionsHtml(current);
+  const features = current.features.filter(f=>f.trim());
 
   return `
   <section class="series-workspace-section" style="--card-accent:${escapeHtml(category.accent || '#60a5fa')}">
@@ -46,10 +47,15 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
               </div>
             </div>
 
-            <p class="ws-product-summary" id="wsProductSummary">${escapeHtml(current.summary)}</p>
-
-            <div class="ws-feature-pills" id="wsFeaturePills">${(current.features || []).map((f) =>
-              `<span class="ws-feature-chip">${current.id<0 ? '' : '✓ '}${escapeHtml(f)}</span>`).join('')}</div>
+            <section${current.summary.trim() ? '' : ' hidden'}>
+              <h2 class="ws-copy-label">商品简介</h2>
+              <p class="ws-product-summary" id="wsProductSummary">${escapeHtml(current.summary)}</p>
+            </section>
+            <section${features.length ? '' : ' hidden'}>
+              <h2 class="ws-copy-label">发货内容</h2>
+              <div class="ws-feature-pills" id="wsFeaturePills">${features.map(f =>
+                `<span class="ws-feature-chip">${escapeHtml(f)}</span>`).join('')}</div>
+            </section>
 
             <div class="ws-meta-grid">
               <div class="ws-meta-item">
@@ -67,12 +73,12 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
             </div>
           </div>
 
-          <div class="detail-editorial-card glass-card">
+          <div class="detail-editorial-card glass-card"${detail ? '' : ' hidden'}>
             <div class="editorial-head">
               <h2>商品详情与说明</h2>
               <button type="button" class="btn-ghost btn-xs" id="toggleEditorialBtn" aria-expanded="true">收起</button>
             </div>
-            <div class="editorial-body" id="wsEditorialBody">${renderDetailSectionsHtml(current)}</div>
+            <div class="editorial-body" id="wsEditorialBody">${detail}</div>
             ${seriesProducts.filter(p=>p.id!==current.id).map(p=>
               `<template data-detail-id="${p.id}">${renderDetailSectionsHtml(p)}</template>`
             ).join('')}
@@ -169,54 +175,34 @@ export function renderSeriesPage({ category, seriesProducts, selectedProduct, al
           </div>
         </aside>
       </div>
-
-      <div class="other-series-bar">
-        <span class="other-series-label">切换其他系列：</span>
-        <div class="other-series-links">
-          ${otherCategories
-            .map((c) => `<a href="/item/${escapeHtml(c.slug)}" class="cat-pill">${escapeHtml(c.name)}系列</a>`)
-            .join('')}
-        </div>
-      </div>
     </div>
   </section>
   <script>window.__SERIES_WORKSPACE__ = ${safeJsonForScript({
     categorySlug: category.slug,
+    catalogVersion,
     selectedProductId: current.id,
-    products: seriesProducts.map(p => p.id < 0 ? { ...p, detail_sections: p.detail_sections.slice(0, -1) } : p),
+    products: seriesProducts.map(({detail_sections,detailMarkdown,...p}) => p),
   })};</script>`;
 }
 
 export function renderDetailSectionsHtml(product) {
-  const sections = Array.isArray(product.detail_sections) && product.detail_sections.length
-    ? product.detail_sections
-    : [{ title: '权益说明', items: product.features || [] }];
-
-  if (product.id < 0) {
-    const detail = sections.slice(0,product.purchase_note ? -2 : -1);
-    const notice = product.purchase_note ? `
-      <section class="editorial-section purchase-notice">
-        <h3>购买须知</h3>
-        <ol>${product.purchase_note.split('\n').map(t=>`<li>${escapeHtml(t)}</li>`).join('')}</ol>
-      </section>` : '';
-    return detail.flatMap(section=>{
-      // Keep the same formatting when the merchant edits the Markdown in place.
-      const [text] = section.items;
-      return section.title==='商品详情与说明' && section.items.length===1 && /^#{2,3} /u.test(text)
-        ? sourceSections(text) : [section];
-    }).map(renderSourceSection).join('') + notice;
-  }
-  return sections
-    .map(
-      (sec) => sec.sourceExtra ? renderSourceSection(sec) : `
-    <div class="editorial-section${sec.sourceList ? ' source-list' : ''}">
-      <h3>${escapeHtml(sec.title)}</h3>
-      <ul>
-        ${(sec.items || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
-      </ul>
-    </div>`
-    )
-    .join('');
+  // Use the same sections as the editor. The final store fulfilment message
+  // is not merchant copy, and the legacy purchase notice stays independent.
+  const warranty = product.detail_sections.find(s=>s.sourceExtra)?.items[0];
+  const detail = editableSections(product).flatMap(section=>{
+    if (!section.items.some(t=>t.trim())) return [];
+    if (section.title!=='商品详情与说明') return [section];
+    const [text] = section.items;
+    return product.id<0 && section.items.length===1 && /^#{2,3} /u.test(text)
+      ? sourceSections(text) : [{...section,title:''}];
+  }).map(renderSourceSection).join('');
+  const tip = warranty?.trim() ? `<p class="detail-tip"><strong>质保说明</strong>${escapeHtml(warranty)}</p>` : '';
+  const notice = product.purchase_note?.trim() ? `
+    <section class="editorial-section purchase-notice">
+      <h3>购买须知</h3>
+      <ol>${product.purchase_note.split('\n').map(t=>`<li>${escapeHtml(t)}</li>`).join('')}</ol>
+    </section>` : '';
+  return detail + tip + notice;
 }
 
 // Only local templates determine HTML. Source strings are inert, even when
@@ -224,7 +210,6 @@ export function renderDetailSectionsHtml(product) {
 function renderSourceSection(section) {
   const title = escapeHtml(section.title);
   const lines = section.items.map(escapeHtml);
-  if (section.sourceExtra) return `<p class="detail-tip"><strong>${title}</strong>${lines[0]}</p>`;
   const heading = !title ? '' : section.level===2 ? `<h2>${title}</h2>` : `<h3>${title}</h3>`;
   if (section.paragraphs) {
     return `<section class="editorial-section detail-copy">${heading}${lines.map(t=>`<p>${t}</p>`).join('')}</section>`;

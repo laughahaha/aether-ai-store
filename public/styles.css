@@ -2105,6 +2105,7 @@ textarea {
 
 .workspace-main {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 18px;
 }
@@ -2174,9 +2175,9 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-.source-copy .ws-feature-pills:empty { display: none; }
-.source-copy .editorial-section:not(.source-list) li:only-child { padding-left: 0; }
-.source-copy .editorial-section:not(.source-list) li:only-child::before { content: none; }
+.ws-copy-label { margin: 0 0 8px; font-size: 15px; }
+.detail-copy:not(.source-list) li:only-child { padding-left: 0; }
+.detail-copy:not(.source-list) li:only-child::before { content: none; }
 
 .ws-product-summary {
   margin: 0 0 16px;
@@ -2192,6 +2193,7 @@ textarea {
 }
 
 .ws-feature-chip {
+  max-width: 100%;
   font-size: 12.5px;
   padding: 5px 11px;
   border-radius: 8px;
@@ -2287,25 +2289,24 @@ textarea {
   background: rgba(96, 165, 250, 0.05);
   overflow-wrap: anywhere;
 }
-.delivery-scope strong { display: block; color: var(--text); }
+.delivery-scope strong, .detail-tip strong { display: block; color: var(--text); }
 .detail-tip { white-space: break-spaces; color: var(--text); }
 .detail-copy h2 { margin: 0 0 10px; font-size: 15.5px; }
-.detail-copy h2, .source-copy .editorial-section ol li {
+.detail-copy h2, .purchase-notice ol li {
   white-space: break-spaces;
   overflow-wrap: anywhere;
 }
-.detail-copy p { margin: 0; overflow-wrap: anywhere; font-size: 13.5px; color: var(--text-secondary); }
+.detail-copy p { margin: 0; white-space: break-spaces; overflow-wrap: anywhere; font-size: 13.5px; color: var(--text-secondary); }
 .detail-copy p + p, .detail-copy ol + ol { margin-top: 12px; }
-.source-copy .editorial-section ol {
+.purchase-notice ol {
   list-style: decimal-leading-zero;
   padding-left: 2em;
   margin: 0;
 }
-.source-copy .detail-copy ol { list-style: decimal; }
-.source-copy .editorial-section ol li { padding-left: 4px; }
-.source-copy .editorial-section ol li + li { margin-top: 10px; }
-.source-copy .editorial-section ol li::before { content: none; }
-.source-copy .editorial-section ol li::marker { color: var(--card-accent, #60a5fa); }
+.purchase-notice ol li { padding-left: 4px; }
+.purchase-notice ol li + li { margin-top: 10px; }
+.purchase-notice ol li::before { content: none; }
+.purchase-notice ol li::marker { color: var(--card-accent, #60a5fa); }
 
 /* Sticky Purchase & Spec Switcher */
 .workspace-sidebar {

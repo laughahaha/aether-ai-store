@@ -148,7 +148,8 @@ test('tips are independent of details, including explicit clears and subsequent 
     assert.equal(updated.extraNote,extraNote);
     assert.equal(product.available,true);
     const html=renderDetailSectionsHtml(product);
-    assert.equal(html.split('重要提示：').length,2);
+    assert.equal(html.split('>质保说明<').length,2);
+    assert.doesNotMatch(html,/重要提示：|本站交付|>售后发货</);
     assert.doesNotMatch(html,/<(?:a|img|i|script)\b/);
     assert.match(html,/&lt;script&gt;坏&lt;\/script&gt;/);
     assert.match(html,/&lt;img src=x&gt;/);
@@ -161,7 +162,7 @@ test('tips are independent of details, including explicit clears and subsequent 
     assert.equal(reread.admin.detailText,'重新修改\n第二段');
     assert.equal(reread.admin.extraNote,'');
     assert.equal(reread.admin.purchase_note,'');
-    assert.doesNotMatch(renderDetailSectionsHtml(reread.product),/重要提示：|购买须知/);
+    assert.doesNotMatch(renderDetailSectionsHtml(reread.product),/质保说明|购买须知/);
     assert.equal(reread.product.price_cny,before.price_cny);
     assert.equal(reread.admin.stock,before.stock);
   }

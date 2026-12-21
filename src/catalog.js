@@ -21,6 +21,9 @@ const digest = data => createHash('sha256').update(JSON.stringify(data)).digest(
 const storageRevision = '20261218-1515-8a14a6682444b95a9a5122b3';
 export const revision = edition + '-' + digest([groups,[...bindings],sourceCopy]);
 export const categories = groups.map(({id,slug,name,accent}) => ({id,slug,name,accent}));
+// 0 is reversible withdrawal. Deleted rows retain order FKs and suppress
+// built-in offers that would otherwise reappear with no physical row.
+export const deletedStatus = -1;
 export function roundFen(fen) {
   if (!Number.isSafeInteger(fen) || fen < 1 || !Number.isSafeInteger(fen + 499)) {
     throw new Error('Invalid catalogue amount');
@@ -196,6 +199,7 @@ export function catalogFor(rows) {
   }
   for (const entry of entries) {
     const row = bySlug.get(identity(entry).slug);
+    if (row?.is_active === deletedStatus) continue;
     const previous = bySlug.get(entry.localSlug);
     const native = bySlug.get(entry.slug);
     const fields = demandFields(entry,row);
@@ -206,7 +210,7 @@ export function catalogFor(rows) {
     if (entry.localSlug !== entry.slug && previous && records.get(product.id).admin.is_active) aliases.set(entry.localSlug,product);
   }
   for (const row of rows) {
-    if (reservedSlug(row.slug) || !Number.isSafeInteger(row.id) || row.id <= 0) continue;
+    if (row.is_active === deletedStatus || reservedSlug(row.slug) || !Number.isSafeInteger(row.id) || row.id <= 0) continue;
     const {stock,...p} = storefrontProduct(row);
     const unavailable = row.is_active !== 1 ? '已下架' : p.review_hold ? '交付受限' : stock>0 ? '' : '暂不可购';
     bind({...p,available:!unavailable,unavailable},row,null,p.review_hold || row.locked,[]);

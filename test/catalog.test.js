@@ -150,3 +150,25 @@ test('moving and relisting an existing product preserves omitted ETA and purchas
   assert.ok(listing.products.includes(product));
   assert.equal(product.category_slug,'gemini-ultra');
 });
+
+test('delete suppresses built-in defaults, aliases and stale relisting even for withdrawn products',async t=>{
+  const db=createDbAdapter({dbPath:':memory:'});
+  t.after(()=>db.close());
+  await prepareStore(db);
+  const view=async()=>catalogFor(await listProducts(db,{includeInactive:true}));
+  const initial=await view();
+  assert.equal(initial.aliases.get('muse-token-31b').id,-6);
+  for(const id of [-6,-1]) {
+    const {admin,key}=initial.records.get(id);
+    const save=(patch,remove)=>db.transaction(tx=>saveProduct(tx,id,{editVersion:admin.editVersion,...patch},remove));
+    await assert.rejects(save({is_active:-1}),{status:400});
+    await assert.rejects(save({editVersion:'old'},true),{status:409});
+    assert.equal((await save({},true)).deletedId,id);
+    const result=await view();
+    assert.ok(!result.records.has(id) && !result.adminProducts.some(p=>p.id===id));
+    assert.ok(!result.aliases.has('muse-token-31b'));
+    assert.equal(await result.resolve(db,id,admin.quote),null);
+    assert.equal((await db.get('SELECT is_active FROM products WHERE slug=?',[key.slug])).is_active,-1);
+    await assert.rejects(save({is_active:1}),{status:404});
+  }
+});

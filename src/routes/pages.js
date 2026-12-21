@@ -12,6 +12,7 @@ import { renderOrdersPage } from '../views/orders.js';
 import { renderSeriesPage } from '../views/series.js';
 import { adminView } from '../catalog-admin.js';
 import { catalogFor, categories as releaseCategories } from '../catalog.js';
+import { catalogVersion as currentVersion } from '../catalog-updates.js';
 
 // List and session lookups do not depend on each other. Never cache either result.
 function forSearch({id, slug, title, category_slug, category_name, category_accent, summary,
@@ -22,6 +23,7 @@ function forSearch({id, slug, title, category_slug, category_name, category_acce
 
 export async function handlePageRoute(req, res, url, db) {
   const { pathname } = url;
+  const catalogVersion = currentVersion;
   const catalogPage = pathname === '/' || /^\/(item|category|product)\/[a-z0-9_-]+$/.test(pathname);
   const [user, listing] = await Promise.all([
     getCurrentUser(db, req),
@@ -101,7 +103,7 @@ export async function handlePageRoute(req, res, url, db) {
         category: cat,
         seriesProducts,
         selectedProduct,
-        allCategories: categories,
+        catalogVersion,
       }),
     });
     return sendHtml(res, 200, html);
@@ -146,7 +148,7 @@ export async function handlePageRoute(req, res, url, db) {
         category: cat,
         seriesProducts,
         selectedProduct: product,
-        allCategories: categories,
+        catalogVersion,
       }),
     });
     return sendHtml(res, 200, html);

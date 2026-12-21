@@ -253,7 +253,8 @@ export function renderAdminPage({
                       <button type="button" class="btn-ghost btn-xs save-product-btn" data-product-id="${p.id}" ${disabled}>保存</button>
                       <button type="button" class="btn-primary btn-xs edit-product-btn" data-product-id="${p.id}" ${disabled}>编辑</button>
                       ${!demand && p.is_active?`<button type="button" class="btn-ghost btn-xs toggle-soldout-btn" data-product-id="${p.id}" data-is-soldout="${p.stock===0?'1':'0'}" ${disabled}>${p.stock===0?'填写数量':'暂停接单'}</button>`:''}
-                      <button type="button" class="btn-danger btn-xs delete-product-btn" data-product-id="${p.id}" data-product-title="${escapeHtml(title)}" ${disabled}>${p.is_active?'下架':'上架'}</button>
+                      <button type="button" class="btn-ghost btn-xs toggle-listing-btn" data-product-id="${p.id}" data-product-title="${escapeHtml(title)}" ${disabled}>${p.is_active?'下架':'上架'}</button>
+                      <button type="button" class="btn-danger btn-xs delete-product-btn" data-product-id="${p.id}" ${disabled}>删除</button>
                     </div>
                   </td>
                 </tr>`;

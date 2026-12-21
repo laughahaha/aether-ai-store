@@ -717,6 +717,24 @@
     const wsMap = new Map(wsBoot.products.map((p) => [Number(p.id), p]));
     let selectedProduct = wsMap.get(Number(wsBoot.selectedProductId)) || wsBoot.products[0];
 
+    // Re-read the selected URL and all escaped templates together. Never
+    // interrupt an open checkout (including the QR receipt) or login form.
+    if (window.EventSource) {
+      const query = new URLSearchParams({category:wsBoot.categorySlug,since:wsBoot.catalogVersion});
+      const updates = new EventSource('/api/products/changes?' + query);
+      updates.onmessage = () => {
+        updates.close();
+        const refresh = () => {
+          if (els.cartDrawer.hidden && els.authModal.hidden && !support?.open) window.location.reload();
+        };
+        const observer = new MutationObserver(refresh);
+        for (const el of [els.cartDrawer,els.authModal,support]) {
+          if (el) observer.observe(el,{attributeFilter:['hidden','open']});
+        }
+        refresh();
+      };
+    }
+
     const wsEls = {
       crumbTitle: document.getElementById('crumbProductTitle'),
       deliveryPill: document.getElementById('wsDeliveryPill'),
@@ -764,6 +782,10 @@
         wsEls.editorialBody.replaceChildren(template.content);
         template.content.append(...previous);
         template.dataset.detailId = selectedProduct.id;
+        wsEls.editorialBody.parentElement.hidden = !wsEls.editorialBody.childElementCount;
+        wsEls.editorialBody.hidden = false;
+        wsEls.toggleEditorialBtn.textContent = '收起';
+        wsEls.toggleEditorialBtn.setAttribute('aria-expanded','true');
       }
       selectedProduct = p;
       wsEls.editorialBody?.closest('.workspace-main')?.classList.toggle('source-copy',p.id<0);
@@ -785,10 +807,15 @@
         wsEls.badgePill.hidden = !p.badge;
       }
       if (wsEls.title) wsEls.title.textContent = p.title;
-      if (wsEls.summary) wsEls.summary.textContent = p.summary;
+      if (wsEls.summary) {
+        wsEls.summary.textContent = p.summary;
+        wsEls.summary.parentElement.hidden = !p.summary.trim();
+      }
       if (wsEls.featurePills) {
-        wsEls.featurePills.innerHTML = (p.features || [])
-          .map((f) => `<span class="ws-feature-chip">${p.id<0 ? '' : '✓ '}${escapeHtml(f)}</span>`)
+        const features = p.features.filter(f=>f.trim());
+        wsEls.featurePills.parentElement.hidden = !features.length;
+        wsEls.featurePills.innerHTML = features
+          .map((f) => `<span class="ws-feature-chip">${escapeHtml(f)}</span>`)
           .join('');
       }
       if (wsEls.metaDelivery) wsEls.metaDelivery.textContent = '售后人工发货';
@@ -1212,7 +1239,9 @@
               method,body:JSON.stringify({...patch,editVersion:product.editVersion}),
             },200)
           : await apiRequest('/api/admin/products',{method:'POST',body:JSON.stringify(patch)},201);
-        if (!result.ok || !result.product?.editVersion || (product && result.product.id!==product.id)) {
+        const valid = method==='DELETE' ? result.deletedId===product.id
+          : result.product?.editVersion && (!product || result.product.id===product.id);
+        if (!result.ok || !valid) {
           throw new Error('未收到有效的保存结果，请核对商品后重试。');
         }
         window.removeEventListener('beforeunload',protectDraft);
@@ -1244,10 +1273,16 @@
         }
         try { await updateProduct(p,{stock:0}); } catch (err) { showToast(err.message); }
       });
-      row.querySelector('.delete-product-btn').addEventListener('click',async e=>{
+      const listing = row.querySelector('.toggle-listing-btn');
+      listing.addEventListener('click',async e=>{
         const action = p.is_active ? '下架' : '上架';
         if (!window.confirm(`确定${action}「${e.currentTarget.dataset.productTitle}」吗？历史订单保持不变。`)) return;
-        try { await updateProduct(p,{is_active:p.is_active ? 0 : 1},p.is_active ? 'DELETE' : 'PATCH'); }
+        try { await updateProduct(p,{is_active:p.is_active ? 0 : 1}); }
+        catch (err) { showToast(err.message); }
+      });
+      row.querySelector('.delete-product-btn').addEventListener('click',async()=>{
+        if (!window.confirm(`确定删除「${listing.dataset.productTitle}」吗？\n商品将从后台和前台移除，无法重新上架。历史订单会保留。`)) return;
+        try { await updateProduct(p,{confirmDelete:true},'DELETE'); }
         catch (err) { showToast(err.message); }
       });
     }

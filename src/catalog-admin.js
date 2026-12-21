@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { catalogFor, fingerprint, revision, categories, reservedSlug, editableSections } from './catalog.js';
+import { catalogFor, fingerprint, revision, categories, reservedSlug, editableSections, deletedStatus } from './catalog.js';
 import { manualEta, manualDelivery, validStock } from './fulfillment.js';
 import { encodeDetails, listProducts } from './db.js';
 
@@ -71,7 +71,7 @@ function changesFor(body,current,source) {
       const text=cleanText(input,100000);
       if (text!==current.detailText) {
         if (source && !text.trim()) fail('请保留商品说明。');
-        patch.detail_sections=text ? [{title:'商品详情与说明',items:[text]}] : [];
+        patch.detail_sections=text.trim() ? [{title:'商品详情与说明',items:[text]}] : [];
       }
     } else if (field==='detail_sections' && Array.isArray(input)) {
       if (JSON.stringify(input)===JSON.stringify(current.detail_sections)) continue;
@@ -104,12 +104,12 @@ async function ensureSeries(tx,slug) {
 
 // Read, compare, snapshot and write under the same BEGIN IMMEDIATE as checkout.
 // Only current IDs are resolvable. Physical IDs of source or retired rows never are.
-export async function saveProduct(tx,id,body,withdraw=false) {
+export async function saveProduct(tx,id,body,remove=false) {
   const record = catalogFor(await listProducts(tx,{includeInactive:true})).records.get(id);
   if (!record) fail('该商品不在当前目录。',404);
   const {admin,row,entry,key} = record;
   if (!admin.editable || !body || body.editVersion!==admin.editVersion) stale();
-  const patch = changesFor(withdraw ? {is_active:0} : body,admin,!!entry);
+  const patch = remove ? {is_active:deletedStatus} : changesFor(body,admin,!!entry);
   if (!Object.keys(patch).length) return {product:admin,changed:false};
   if ('category_slug' in patch) await ensureSeries(tx,patch.category_slug);
   const next = row ? {...row} : {
@@ -130,6 +130,13 @@ export async function saveProduct(tx,id,body,withdraw=false) {
   }
   await tx.run('INSERT INTO app_settings (key,value) VALUES (?,?)',
     [auditKey,JSON.stringify({version:revision,slug:next.slug,before:row || null,effective:admin,patch})]);
+  if (remove && !entry) {
+    // Only unreferenced manual listings can disappear physically. Checkout
+    // and deletion both hold the writer lock through the reference check.
+    const deleted = await tx.run(`DELETE FROM products WHERE id=? AND slug=?
+      AND NOT EXISTS (SELECT 1 FROM order_items WHERE product_id=?)`,[row.id,row.slug,row.id]);
+    if (deleted.changes===1) return {deletedId:id,previousCategory:admin.category_slug};
+  }
   const write = row ? columns.filter(k=>next[k]!==row[k]) : [...columns];
   if (entry) write.push('seo_keywords');
   const values = write.map(k=>next[k]);
@@ -140,12 +147,13 @@ export async function saveProduct(tx,id,body,withdraw=false) {
         VALUES (?,?,?,${write.map(()=>'?').join(',')}) ON CONFLICT(slug) DO NOTHING`,
         [next.slug,manualDelivery,manualEta,...values]);
   if (result.changes!==1) stale();
+  if (remove) return {deletedId:id,previousCategory:admin.category_slug};
   const product = catalogFor(await listProducts(tx,{includeInactive:true})).records.get(id)?.admin;
   if (!product?.editable || Object.keys(patch).some(k=>{
     const value = k==='detail_sections' ? editableSections(product) : product[k];
     return JSON.stringify(value)!==JSON.stringify(patch[k]);
   })) stale();
-  return {product,changed:true};
+  return {product,changed:true,previousCategory:admin.category_slug};
 }
 
 export async function createProduct(tx,body) {

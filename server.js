@@ -6,6 +6,7 @@ import { assets, assetVersion } from './src/assets.js';
 import { config, ROOT_DIR } from './src/config.js';
 import { getDb, listProducts } from './src/db.js';
 import { categories, catalogFor } from './src/catalog.js';
+import { closeSeriesStreams, watchSeries } from './src/catalog-updates.js';
 import { handleApiRoute } from './src/routes/api.js';
 import { handlePageRoute } from './src/routes/pages.js';
 import { generateRobotsTxt, generateSitemapXml } from './src/seo.js';
@@ -73,6 +74,9 @@ const server = http.createServer(async (req, res) => {
     if (tryServeStatic(req, res, url)) return;
 
     res.setHeader('Cache-Control', 'private, no-store');
+    if (req.method === 'GET' && pathname === '/api/products/changes') {
+      return watchSeries(res,url.searchParams.get('category'),Number(url.searchParams.get('since')));
+    }
     if (pathname === '/api/cron/sync-xihu' || pathname === '/api/admin/sync-xihu') {
       res.writeHead(410, {'Content-Type':'application/json; charset=utf-8'});
       res.end(JSON.stringify({ok:false,error:'外部库存同步已停用'}));
@@ -86,7 +90,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/sitemap.xml') {
       const {all} = catalogFor(await listProducts(db,{includeInactive:true}));
       res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(generateSitemapXml(categories, all));
+      res.end(generateSitemapXml(categories.filter(c=>all.some(p=>p.category_slug===c.slug)), all));
       return;
     }
 
@@ -110,6 +114,7 @@ server.listen(config.port, config.host, () => {
 });
 
 function shutdown() {
+  closeSeriesStreams();
   server.close(() => {
     try {
       db?.close();
