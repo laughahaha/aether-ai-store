@@ -766,6 +766,7 @@
         template.dataset.detailId = selectedProduct.id;
       }
       selectedProduct = p;
+      wsEls.editorialBody?.closest('.workspace-main')?.classList.toggle('source-copy',p.id<0);
       const isSoldOut = !p.available;
       const eta = p.eta_text || '核实到账后由售后安排发货';
       const discount =
@@ -1239,7 +1240,7 @@
       row.querySelector('.toggle-soldout-btn')?.addEventListener('click',async()=>{
         if (!p.stock) {
           stock.select();
-          return showToast('请填写自营可售数量后保存');
+          return showToast('请填写可售数量后保存');
         }
         try { await updateProduct(p,{stock:0}); } catch (err) { showToast(err.message); }
       });
@@ -1263,15 +1264,13 @@
       price: document.getElementById('pmPrice'),
       origPrice: document.getElementById('pmOrigPrice'),
       stock: document.getElementById('pmStock'),
-      eta: document.getElementById('pmEta'),
       summary: document.getElementById('pmSummary'),
       features: document.getElementById('pmFeatures'),
       detail: document.getElementById('pmDetail'),
       extraNote: document.getElementById('pmExtraNote'),
-      note: document.getElementById('pmNote'),
     };
 
-    const localOptions = pmFields.category?.innerHTML;
+    const seriesOptions = pmFields.category?.innerHTML;
     const values = () => JSON.stringify(Object.values(pmFields).map(field=>field.value));
     function protectDraft(event) {
       if (values()===initialValues) return;
@@ -1287,18 +1286,21 @@
       if (!productModal || productModal.open || savingProduct) return;
       if (productModalAlert) productModalAlert.hidden = true;
       const demand = product?.source==='xihu';
-      pmFields.category.innerHTML=localOptions;
+      pmFields.category.innerHTML=seriesOptions;
       pmFields.category.disabled=demand;
-      if (demand) pmFields.category.replaceChildren(new Option(product.category_name+'系列',product.category_slug));
+      const category = product?.category_slug || document.getElementById('adminCategory').value;
+      pmFields.category.value = category;
+      // Keep an existing legacy category selectable only for its own product.
+      if (product && !pmFields.category.value) {
+        pmFields.category.add(new Option(product.category_name+'系列',category,false,true));
+      }
       pmFields.stock.disabled=demand;
       pmFields.stock.closest('.form-field').hidden=demand;
-      pmFields.note.value=product?.purchase_note || '';
       pmFields.extraNote.value=product?.extraNote ?? '';
       document.getElementById('pmHint').hidden=!demand;
       if (product) {
         if (productModalTitle) productModalTitle.textContent = `编辑商品：${product.title}`;
         pmFields.id.value = String(product.id);
-        pmFields.category.value = product.category_slug;
         pmFields.deliveryType.value = 'manual_qq';
         pmFields.title.value = product.title;
         pmFields.shortLabel.value = product.short_spec_label || '';
@@ -1306,14 +1308,12 @@
         pmFields.price.value = String(product.price_cny);
         pmFields.origPrice.value = String(product.original_price_cny || 0);
         pmFields.stock.value = demand ? '' : String(product.stock);
-        pmFields.eta.value = product.eta_text;
         pmFields.summary.value = product.summary || '';
         pmFields.features.value = (product.features || []).join('\n');
         pmFields.detail.value = product.detailText;
       } else {
         if (productModalTitle) productModalTitle.textContent = '新增商品';
         pmFields.id.value = '';
-        pmFields.category.value = 'gemini';
         pmFields.deliveryType.value = 'manual_qq';
         pmFields.title.value = '';
         pmFields.shortLabel.value = '';
@@ -1321,7 +1321,6 @@
         pmFields.price.value = '';
         pmFields.origPrice.value = '0';
         pmFields.stock.value = '';
-        pmFields.eta.value = '核实到账后由售后安排发货';
         pmFields.summary.value = '';
         pmFields.features.value = '';
         pmFields.detail.value = '';
@@ -1360,7 +1359,6 @@
         original_price_cny: Number(pmFields.origPrice.value || 0),
         stock: pmFields.stock.value === '' ? null : Number(pmFields.stock.value),
         extraNote: pmFields.extraNote.value,
-        purchase_note: pmFields.note.value,
         summary: pmFields.summary.value,
         featuresText: pmFields.features.value,
         detailText: pmFields.detail.value,

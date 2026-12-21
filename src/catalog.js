@@ -191,7 +191,8 @@ export function catalogFor(rows) {
       ...(!entry ? {stock:row.stock} : {}),
     };
     records.set(product.id,{product,admin,row,entry,key:entry && identity(entry)});
-    if (listed) (entry ? products : other).push(product);
+    // Series membership depends on the storefront category, not the stock source.
+    if (listed) (categories.some(c=>c.slug===product.category_slug) ? products : other).push(product);
   }
   for (const entry of entries) {
     const row = bySlug.get(identity(entry).slug);

@@ -63,7 +63,7 @@ function changesFor(body,current,source) {
       patch[field]=amount(input,field==='original_price_cny');
     } else if (field==='featuresText' || field==='features' && Array.isArray(input)) {
       if (Array.isArray(input) && input.some(x=>typeof x!=='string' || !x.trim() || x.includes('\n'))) {
-        fail('每个权益标签需独占一行。');
+        fail('请将每项发货内容单独写在一行。');
       }
       const text=cleanText(Array.isArray(input) ? input.join('\n') : input);
       patch.features=text.split('\n').filter(t=>t.trim());
@@ -92,6 +92,16 @@ function storedDetails(row,patch,source) {
   return encodeDetails(patch.detail_sections ?? row?.detail_sections ?? [], patch.extraNote ?? row?.extraNote, fields);
 }
 
+// Older databases lack some storefront series. Add only the selected key
+// inside the merchant's write transaction, never during startup or reads.
+async function ensureSeries(tx,slug) {
+  const series = categories.find(c=>c.slug===slug);
+  if (!series) fail('请选择有效的所属系列。');
+  if (await tx.get('SELECT 1 FROM categories WHERE slug=?',[slug])) return;
+  await tx.run('INSERT INTO categories (slug,name,subtitle,accent,sort_order) VALUES (?,?,?,?,?)',
+    [slug,series.name,'',series.accent,categories.indexOf(series)+1]);
+}
+
 // Read, compare, snapshot and write under the same BEGIN IMMEDIATE as checkout.
 // Only current IDs are resolvable. Physical IDs of source or retired rows never are.
 export async function saveProduct(tx,id,body,withdraw=false) {
@@ -101,7 +111,7 @@ export async function saveProduct(tx,id,body,withdraw=false) {
   if (!admin.editable || !body || body.editVersion!==admin.editVersion) stale();
   const patch = changesFor(withdraw ? {is_active:0} : body,admin,!!entry);
   if (!Object.keys(patch).length) return {product:admin,changed:false};
-  if ('category_slug' in patch && !(await tx.get('SELECT 1 FROM categories WHERE slug=?',[patch.category_slug]))) fail('系列无效。');
+  if ('category_slug' in patch) await ensureSeries(tx,patch.category_slug);
   const next = row ? {...row} : {
     ...key,eta_text:manualEta,is_active:admin.is_active,stock:0,summary:admin.summary,badge:'',
     features_json:'[]',detail_sections_json:'[]',original_price_cny:0,purchase_note:'',
@@ -144,8 +154,8 @@ export async function createProduct(tx,body) {
   const slug=customSlug || 'sku-'+randomUUID();
   if (typeof slug!=='string' || !/^[a-z0-9_-]{1,100}$/.test(slug) || reservedSlug(slug)) fail('商品标识不可用。');
   const p=changesFor(data,{},false);
-  if (!p.title || !p.price_cny || !validStock(p.stock) || p.is_active===0 ||
-      !p.category_slug || !(await tx.get('SELECT 1 FROM categories WHERE slug=?',[p.category_slug]))) fail('请填写完整的商品信息。');
+  if (!p.title || !p.price_cny || !validStock(p.stock) || p.is_active===0) fail('请填写完整的商品信息。');
+  await ensureSeries(tx,p.category_slug);
   p.short_spec_label ??= p.title;
   p.summary ??= p.title;
   const result=await tx.run(`INSERT INTO products

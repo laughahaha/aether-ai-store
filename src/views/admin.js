@@ -47,7 +47,7 @@ export function renderAdminPage({
       <div class="page-head">
         <span class="section-eyebrow">ADMINISTRATION</span>
         <h1>商家管理后台</h1>
-        <p>在售目录包含 ${stats.sourceProducts} 项西湖规格和 ${stats.localProducts} 项自营商品。</p>
+        <p>在售目录包含 ${stats.sourceProducts} 项西湖规格和 ${stats.localProducts} 项手动添加的商品。</p>
       </div>
 
       <div class="kpi-grid">
@@ -208,7 +208,7 @@ export function renderAdminPage({
               <h2>商品管理</h2>
               <span class="cell-sub">按需规格由售后人工发货。保存后同步网页与新订单，历史订单不变。</span>
             </div>
-            <button type="button" class="btn-primary btn-sm" id="openAddProductBtn">+ 新增自营商品</button>
+            <button type="button" class="btn-primary btn-sm" id="openAddProductBtn">+ 新增商品</button>
           </div>
 
           <div class="catalog-filters">
@@ -218,7 +218,7 @@ export function renderAdminPage({
               ${filterCategories.map(c=>`<option value="${escapeHtml(c.slug)}">${escapeHtml(c.name)}</option>`).join('')}
             </select>
             <select id="adminSource" aria-label="筛选来源">
-              <option value="">全部来源</option><option value="xihu">西湖</option><option value="local">自营</option>
+              <option value="">全部来源</option><option value="xihu">西湖</option><option value="local">手动添加</option>
             </select>
             <select id="adminStatus" aria-label="筛选状态">
               <option value="">全部状态</option><option value="available">可下单</option>
@@ -238,14 +238,14 @@ export function renderAdminPage({
                   const title=p.title===p.short_spec_label?p.title:p.title+' · '+p.short_spec_label;
                   return `
                 <tr data-product-row="${p.id}">
-                  <td>${escapeHtml(p.category_name)}<div class="cell-sub">${demand?'西湖':'自营'}</div></td>
+                  <td>${escapeHtml(p.category_name)}<div class="cell-sub">${demand?'西湖':'手动添加'}</div></td>
                   <td>
                     <strong>${escapeHtml(p.title)}</strong>
                     <div>${escapeHtml(p.short_spec_label)}</div>
                     <div class="cell-sub">${escapeHtml(p.code)}${p.lockedFields.length?' · 人工维护':''}</div>
                   </td>
                   <td><input aria-label="售价" type="number" step="0.01" min="0.01" class="inline-input price-input" value="${p.price_cny}" ${disabled} /></td>
-                  <td>${demand?'按需接单':`自营 <input aria-label="自营可售数量" type="number" step="1" min="0" class="inline-input stock-input" value="${p.stock}" ${disabled} />`}</td>
+                  <td>${demand?'按需接单':`可售 <input aria-label="可售数量" type="number" step="1" min="0" class="inline-input stock-input" value="${p.stock}" ${disabled} />`}</td>
                   <td><span class="status-badge ${p.available?'status-success':'status-danger'}">${escapeHtml(p.unavailable || '可下单')}</span></td>
                   <td>
                     <div class="table-actions">
@@ -310,7 +310,8 @@ export function renderAdminPage({
             <div class="form-field">
               <label for="pmCategory">所属系列 *</label>
               <select id="pmCategory" required>
-                ${localCategories.map((c) => `<option value="${escapeHtml(c.slug)}">${escapeHtml(c.name)}系列</option>`).join('')}
+                <option value="" disabled selected>请选择系列</option>
+                ${categories.map((c) => `<option value="${escapeHtml(c.slug)}">${escapeHtml(c.name)}系列</option>`).join('')}
               </select>
             </div>
             <div class="form-field">
@@ -344,33 +345,25 @@ export function renderAdminPage({
               <input id="pmOrigPrice" type="number" step="0.01" min="0" value="0" />
             </div>
             <div class="form-field">
-              <label for="pmStock">自营可售数量 *</label>
+              <label for="pmStock">可售数量 *</label>
               <input id="pmStock" type="number" step="1" min="0" required />
             </div>
-          </div>
-          <div class="form-field">
-            <label for="pmEta">预计时效</label>
-            <input id="pmEta" type="text" readonly placeholder="核实到账后由售后安排发货" />
           </div>
           <div class="form-field">
             <label for="pmSummary">商品简介 *</label>
             <textarea id="pmSummary" rows="2" required placeholder="简短描述产品权益与适用范围..."></textarea>
           </div>
           <div class="form-field">
-            <label for="pmFeatures">权益标签（每行一条，最多建议 3 条）</label>
-            <textarea id="pmFeatures" rows="2" placeholder="独享账号&#10;质保 30 天"></textarea>
+            <label for="pmFeatures">发货内容（每行一项）</label>
+            <textarea id="pmFeatures" rows="2" placeholder="例如：兑换码&#10;使用说明"></textarea>
           </div>
           <div class="form-field">
             <label for="pmDetail">商品详情与说明</label>
             <textarea id="pmDetail" rows="4" placeholder="填写发货格式、登录要求、质保范围等详细说明..."></textarea>
           </div>
           <div class="form-field">
-            <label for="pmExtraNote">重要提示</label>
-            <textarea id="pmExtraNote" rows="3" placeholder="选填，清空后商品页不显示此提示"></textarea>
-          </div>
-          <div class="form-field">
-            <label for="pmNote">购买须知</label>
-            <textarea id="pmNote" rows="3"></textarea>
+            <label for="pmExtraNote">质保说明</label>
+            <textarea id="pmExtraNote" rows="3" placeholder="选填，说明质保期限、范围和例外情况，留空则不显示"></textarea>
           </div>
           <div class="cell-sub" id="pmHint">仅保存修改的字段。西湖规格的人工修改将保留，系列和交付方式固定。</div>
           <div class="form-alert" id="productModalAlert" role="alert" hidden></div>

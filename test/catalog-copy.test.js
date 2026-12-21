@@ -173,7 +173,7 @@ test('long merchant copy keeps paragraph breaks without exposing unrelated legac
   await prepareStore(db);
   const view=async()=>catalogFor(await listProducts(db,{includeInactive:true}));
   const save=(p,patch)=>db.transaction(tx=>saveProduct(tx,p.id,{editVersion:p.editVersion,...patch}));
-  const local=(await view()).other[0];
+  const local=(await view()).products.find(p=>p.id>0);
   await db.run('UPDATE products SET purchase_note=? WHERE id=?',['旧版未审核 https://example.invalid',local.id]);
   const original=(await view()).records.get(local.id).admin;
   assert.equal(original.purchase_note,'');
